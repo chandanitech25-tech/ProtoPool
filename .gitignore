@@ -1,0 +1,66 @@
+# Compiled class files and Maven build outputs
+target/
+backend/target/
+*.class
+*.jar
+*.war
+*.ear
+*.log
+
+# IDE and editor files
+*.iml
+.idea/
+.vscode/
+.project
+.classpath
+.settings/
+*.ipr
+*.iws
+*.swp
+*.swo
+.DS_Store
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+.envrc
+.secrets/
+secrets/
+credentials/
+secrets.*
+credentials.*
+application-local.*
+application-*-local.*
+settings-security.xml
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.pem
+*.key
+id_rsa
+id_ed25519
+
+# Generated builds, caches and temporary files
+build/
+out/
+dist/
+.m2/
+tmp/
+*.tmp
+*.bak
+*~
+
+# Node / Python / C++ artifacts (for future modules)
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.o
+*.out
+node_modules/
+
+# Local H2 database files if used in file mode
+*.mv.db
+*.trace.db

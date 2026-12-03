@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ProtoPool — Robotics &amp; Innovation Resource Sharing Platform</title>
+    <meta name="description" content="Don't buy innovation. Share it. Rent, borrow, and manage robotics components, sensors, microcontrollers, and lab equipment.">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+
+    <header class="site-header">
+        <div class="container header-inner">
+            <a href="/" class="brand" aria-label="ProtoPool Home">
+                <img src="/favicon.svg" alt="" width="34" height="34" class="brand-icon">
+                <span class="brand-text">
+                    <span class="brand-name">ProtoPool</span>
+                    <span class="brand-tag">PHASE 01 // FOUNDATION</span>
+                </span>
+            </a>
+
+            <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" aria-label="Toggle navigation">
+                <span></span>
+                <span></span>
+            </button>
+
+            <nav id="primary-nav" class="primary-nav" aria-label="Primary navigation">
+                <a href="#problem-solution">Mission</a>
+                <a href="#system-diagnostics">Live API</a>
+                <a href="#architecture">Architecture</a>
+                <a href="#roadmap">Roadmap</a>
+                <button id="header-check-btn" type="button" class="btn btn-emerald btn-sm">
+                    Verify Backend
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <main id="main-content">
+        <!-- Hero Section -->
+        <section class="hero">
+            <div class="container hero-grid">
+                <div class="hero-copy">
+                    <div class="eyebrow">
+                        <span class="status-dot" id="hero-status-dot" aria-hidden="true"></span>
+                        <span id="hero-status-label">Connecting to Spring Boot backend...</span>
+                    </div>
+                    <h1>Don't buy innovation.<br><span class="accent-text">Share it.</span></h1>
+                    <p class="lead">
+                        ProtoPool connects engineering students, university labs, robotics clubs, and hardware owners
+                        through a verified sharing economy for microcontrollers, sensors, and lab equipment.
+                    </p>
+                    <div class="hero-actions">
+                        <a href="#system-diagnostics" class="btn btn-emerald">Inspect Live System Health</a>
+                        <a href="#architecture" class="btn btn-outline">Explore Modular Architecture</a>
+                    </div>
+                    <dl class="hero-metrics" aria-label="Platform targets">
+                        <div>
+                            <dt>Target Runtime</dt>
+                            <dd>Java 25 LTS &middot; Spring Boot 3.5</dd>
+                        </div>
+                        <div>
+                            <dt>Core Architecture</dt>
+                            <dd>Modular Monolith &middot; MySQL</dd>
+                        </div>
+                        <div>
+                            <dt>Build Scope</dt>
+                            <dd>Phase 1 Foundation Active</dd>
+                        </div>
+                    </dl>
+                </div>
+
+                <!-- Live Diagnostics Card -->
+                <aside id="system-diagnostics" class="diagnostics-card" aria-labelledby="diagnostics-title">
+                    <div class="card-header">
+                        <div>
+                            <p class="mono-label">REST API TELEMETRY</p>
+                            <h2 id="diagnostics-title">Backend Health Console</h2>
+                        </div>
+                        <span id="api-badge" class="badge badge-pending">CHECKING</span>
+                    </div>
+
+                    <div class="telemetry-grid">
+                        <div class="telemetry-item">
+                            <span class="telemetry-key">Endpoint</span>
+                            <code class="telemetry-val">GET /api/v1/health</code>
+                        </div>
+                        <div class="telemetry-item">
+                            <span class="telemetry-key">Application Status</span>
+                            <span class="telemetry-val" id="diag-app-status">Pending...</span>
+                        </div>
+                        <div class="telemetry-item">
+                            <span class="telemetry-key">JVM Runtime</span>
+                            <span class="telemetry-val" id="diag-java-version">Pending...</span>
+                        </div>
+                        <div class="telemetry-item">
+                            <span class="telemetry-key">Spring Profile</span>
+                            <span class="telemetry-val" id="diag-profile">Pending...</span>
+                        </div>
+                        <div class="telemetry-item">
+                            <span class="telemetry-key">Database Engine</span>
+                            <span class="telemetry-val" id="diag-db-engine">Pending...</span>
+                        </div>
+                        <div class="telemetry-item">
+                            <span class="telemetry-key">Latency</span>
+                            <span class="telemetry-val" id="diag-latency">-- ms</span>
+                        </div>
+                    </div>
+
+                    <div class="diag-detail" id="diag-db-detail" role="status" aria-live="polite">
+                        Waiting for backend response...
+                    </div>
+
+                    <div class="diag-actions">
+                        <button id="refresh-health-btn" type="button" class="btn btn-primary btn-sm">
+                            Run Health Check
+                        </button>
+                        <button id="ping-btn" type="button" class="btn btn-ghost btn-sm">
+                            Ping /health/ping
+                        </button>
+                    </div>
+
+                    <pre class="json-preview" id="json-preview" aria-label="Raw API JSON response">{
+  "status": "initializing..."
+}</pre>
+                </aside>
+            </div>
+        </section>
+
+        <!-- Problem & Solution Section -->
+        <section id="problem-solution" class="section section-light">
+            <div class="container">
+                <div class="section-heading">
+                    <p class="mono-label">01 // WHY PROTOPOOL EXISTS</p>
+                    <h2>Unlocking idle hardware across campuses and labs</h2>
+                    <p>High-cost prototyping equipment sits dormant in cabinets while student innovators delay builds due to budget constraints.</p>
+                </div>
+
+                <div class="two-col-cards">
+                    <article class="surface-card">
+                        <span class="card-tag tag-slate">THE BOTTLENECK</span>
+                        <h3>Costly Hardware &amp; Fragmented Access</h3>
+                        <p>
+                            LiDAR units, oscilloscopes, motor drivers, and Jetson kits are expensive for single-semester
+                            academic projects, yet existing club and lab inventory goes underutilized without structured scheduling.
+                        </p>
+                    </article>
+
+                    <article class="surface-card surface-card-accent">
+                        <span class="card-tag tag-emerald">THE PROTOPOOL MODEL</span>
+                        <h3>Verified Peer, Club &amp; Lab Resource Pool</h3>
+                        <p>
+                            A unified sharing network combining concurrency-safe booking, QR-verified issue and return,
+                            hardware compatibility checks, and smart BOM budget optimization.
+                        </p>
+                    </article>
+                </div>
+            </div>
+        </section>
+
+        <!-- Modular Monolith Architecture Section -->
+        <section id="architecture" class="section section-navy">
+            <div class="container">
+                <div class="section-heading section-heading-dark">
+                    <p class="mono-label mono-emerald">02 // MODULAR MONOLITHIC ARCHITECTURE</p>
+                    <h2>Clean module boundaries built to scale</h2>
+                    <p>Each domain owns its controllers, services, DTOs, and persistence contracts—ready for independent evolution without premature microservices overhead.</p>
+                </div>
+
+                <div class="filter-bar" role="tablist" aria-label="Filter architecture modules">
+                    <button type="button" class="filter-btn active" data-filter="all">All Modules</button>
+                    <button type="button" class="filter-btn" data-filter="active">Active in Phase 1</button>
+                    <button type="button" class="filter-btn" data-filter="planned">Upcoming Phases</button>
+                </div>
+
+                <div class="module-grid" id="module-grid">
+                    <article class="module-card" data-state="active">
+                        <div class="module-top">
+                            <span class="module-pkg">com.protopool.common</span>
+                            <span class="pill pill-emerald">ACTIVE</span>
+                        </div>
+                        <h3>Common &amp; Error Envelope</h3>
+                        <p>Uniform <code>ApiResponse&lt;T&gt;</code> contract and global <code>@RestControllerAdvice</code> exception handling.</p>
+                    </article>
+
+                    <article class="module-card" data-state="active">
+                        <div class="module-top">
+                            <span class="module-pkg">com.protopool.config</span>
+                            <span class="pill pill-emerald">ACTIVE</span>
+                        </div>
+                        <h3>Security &amp; Web Layer</h3>
+                        <p>Stateless Spring Security filter chain, BCrypt encoder, strict CORS policy, and resource routing.</p>
+                    </article>
+
+                    <article class="module-card" data-state="active">
+                        <div class="module-top">
+                            <span class="module-pkg">com.protopool.health</span>
+                            <span class="pill pill-emerald">ACTIVE</span>
+                        </div>
+                        <h3>System Diagnostics</h3>
+                        <p>Live JVM, Spring profile, and SQL datasource probing via <code>/api/v1/health</code>.</p>
+                    </article>
+
+                    <article class="module-card" data-state="planned">
+                        <div class="module-top">
+                            <span class="module-pkg">com.protopool.auth</span>
+                            <span class="pill pill-slate">PHASE 2</span>
+                        </div>
+                        <h3>Identity &amp; RBAC</h3>
+                        <p>JWT authentication and verified role workflows for Students, Owners, Labs/Clubs, and Admins.</p>
+                    </article>
+
+                    <article class="module-card" data-state="planned">
+                        <div class="module-top">
+                            <span class="module-pkg">com.protopool.equipment</span>
+                            <span class="pill pill-slate">PHASE 3</span>
+                        </div>
+                        <h3>Marketplace &amp; Inventory</h3>
+                        <p>Searchable hardware catalog, condition grading, and QR asset tagging for issue/return.</p>
+                    </article>
+
+                    <article class="module-card" data-state="planned">
+                        <div class="module-top">
+                            <span class="module-pkg">com.protopool.booking</span>
+                            <span class="pill pill-slate">PHASE 4</span>
+                        </div>
+                        <h3>Concurrency-Safe Bookings</h3>
+                        <p>Calendar slot validation, pessimistic/optimistic locking, and FIFO priority waiting lists.</p>
+                    </article>
+
+                    <article class="module-card" data-state="planned">
+                        <div class="module-top">
+                            <span class="module-pkg">com.protopool.planner</span>
+                            <span class="pill pill-slate">PHASE 5</span>
+                        </div>
+                        <h3>Smart Builder &amp; COA Engine</h3>
+                        <p>Voltage/pinout/protocol compatibility checks, DSA budget optimization, and component alternatives.</p>
+                    </article>
+
+                    <article class="module-card" data-state="planned">
+                        <div class="module-top">
+                            <span class="module-pkg">analytics/ (Python)</span>
+                            <span class="pill pill-slate">PHASE 6</span>
+                        </div>
+                        <h3>BI &amp; Demand Forecasting</h3>
+                        <p>Role-specific utilization dashboards and Python time-series forecasting once rental history grows.</p>
+                    </article>
+                </div>
+            </div>
+        </section>
+
+        <!-- Roadmap Section -->
+        <section id="roadmap" class="section section-light">
+            <div class="container">
+                <div class="section-heading">
+                    <p class="mono-label">03 // EXECUTION ROADMAP</p>
+                    <h2>Iterative delivery from foundation to scale</h2>
+                </div>
+
+                <ol class="roadmap-list">
+                    <li class="roadmap-item is-current">
+                        <span class="phase-num">Phase 1</span>
+                        <div>
+                            <h3>Foundation &amp; Architecture <span class="pill pill-emerald">CURRENT</span></h3>
+                            <p>Java 25 + Spring Boot 3.5 modular monolith, Maven wrapper, MySQL config, frontend shell, health API, and JUnit baseline.</p>
+                        </div>
+                    </li>
+                    <li class="roadmap-item">
+                        <span class="phase-num">Phase 2</span>
+                        <div>
+                            <h3>Accounts, Verification &amp; JWT Security</h3>
+                            <p>Student, verified owner, college/club, and admin registration with role-based access control and JWT issuance.</p>
+                        </div>
+                    </li>
+                    <li class="roadmap-item">
+                        <span class="phase-num">Phase 3</span>
+                        <div>
+                            <h3>Marketplace, Inventory &amp; Search</h3>
+                            <p>Hardware listings, multi-criteria filtering, inventory stock management, and equipment condition logs.</p>
+                        </div>
+                    </li>
+                    <li class="roadmap-item">
+                        <span class="phase-num">Phase 4</span>
+                        <div>
+                            <h3>Booking Engine, Concurrency &amp; QR Tracking</h3>
+                            <p>Availability calendar, race-condition-free booking locks, waiting lists, and QR issue/return verification.</p>
+                        </div>
+                    </li>
+                    <li class="roadmap-item">
+                        <span class="phase-num">Phase 5</span>
+                        <div>
+                            <h3>Intelligent Engineering Tools</h3>
+                            <p>Smart Project Builder, COA Hardware Compatibility Checker, Budget Optimizer, and alternative component suggestions.</p>
+                        </div>
+                    </li>
+                    <li class="roadmap-item">
+                        <span class="phase-num">Phase 6</span>
+                        <div>
+                            <h3>Dashboards, Analytics &amp; Forecasting</h3>
+                            <p>Student/Owner/Admin dashboards, startup KPIs, and Python demand forecasting integration.</p>
+                        </div>
+                    </li>
+                </ol>
+            </div>
+        </section>
+    </main>
+
+    <footer class="site-footer">
+        <div class="container footer-inner">
+            <div>
+                <strong>ProtoPool</strong> &mdash; Robotics &amp; Innovation Resource Sharing Platform
+                <p class="footer-sub">Core stack: HTML5 &middot; CSS3 &middot; Vanilla JS &middot; Java 25 &middot; Spring Boot &middot; MySQL</p>
+            </div>
+            <p class="footer-sub">Phase 1 Foundation &middot; Local Diagnostics Ready</p>
+        </div>
+    </footer>
+
+    <script type="module" src="/js/main.js"></script>
+</body>
+</html>
