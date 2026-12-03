@@ -127,12 +127,12 @@ public class UserService {
         Instant now = Instant.now();
         request.setStatus(VerificationStatus.VERIFIED);
         request.setAdminRemarks(trimToNull(remarks) != null ? remarks.trim() : "Approved by platform administrator");
-        request.setReviewedByUserId(admin.getId());
+        request.setReviewedBy(admin);
         request.setReviewedAt(now);
 
         User targetUser = request.getUser();
         targetUser.setVerificationStatus(VerificationStatus.VERIFIED);
-        targetUser.setVerifiedByUserId(admin.getId());
+        targetUser.setVerifiedBy(admin);
         targetUser.setVerifiedAt(now);
         userRepository.save(targetUser);
 
@@ -160,13 +160,13 @@ public class UserService {
         Instant now = Instant.now();
         request.setStatus(VerificationStatus.REJECTED);
         request.setAdminRemarks(reason);
-        request.setReviewedByUserId(admin.getId());
+        request.setReviewedBy(admin);
         request.setReviewedAt(now);
 
         User targetUser = request.getUser();
         targetUser.setVerificationStatus(VerificationStatus.REJECTED);
         targetUser.setVerifiedAt(null);
-        targetUser.setVerifiedByUserId(null);
+        targetUser.setVerifiedBy(null);
         userRepository.save(targetUser);
 
         return VerificationRequestResponse.from(verificationRequestRepository.save(request));

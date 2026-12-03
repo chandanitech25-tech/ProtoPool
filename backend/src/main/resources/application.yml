@@ -7,7 +7,7 @@ spring:
 
   # Default MySQL configuration via environment variables (least-privilege user, no hardcoded secrets)
   datasource:
-    url: ${DB_URL:jdbc:mysql://localhost:3306/protopool?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Kolkata}
+    url: ${DB_URL:jdbc:mysql://localhost:3306/protopool?sslMode=REQUIRED&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}
     username: ${DB_USERNAME:protopool_app}
     password: ${DB_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -15,7 +15,7 @@ spring:
   jpa:
     open-in-view: false
     hibernate:
-      ddl-auto: ${JPA_DDL_AUTO:update}
+      ddl-auto: validate
     properties:
       hibernate:
         dialect: org.hibernate.dialect.MySQLDialect

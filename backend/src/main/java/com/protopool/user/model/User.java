@@ -1,6 +1,9 @@
 package com.protopool.user.model;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -9,7 +12,12 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
+import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -19,7 +27,10 @@ import java.time.Instant;
  * Password hashes are strictly internal and never serialized in API DTOs.
  */
 @Entity
-@Table(name = "users")
+@Table(name = "users", indexes = {
+        @Index(name = "idx_users_role_verif", columnList = "role, verification_status"),
+        @Index(name = "idx_users_account_status", columnList = "account_status")
+})
 public class User {
 
     @Id
@@ -36,14 +47,17 @@ public class User {
     private String passwordHash;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(nullable = false, length = 32)
     private Role role;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "account_status", nullable = false, length = 32)
     private AccountStatus accountStatus = AccountStatus.ACTIVE;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "verification_status", nullable = false, length = 32)
     private VerificationStatus verificationStatus = VerificationStatus.PENDING;
 
@@ -62,8 +76,10 @@ public class User {
     @Column(name = "verified_at")
     private Instant verifiedAt;
 
-    @Column(name = "verified_by_user_id")
-    private Long verifiedByUserId;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @OnDelete(action = OnDeleteAction.SET_NULL)
+    @JoinColumn(name = "verified_by_user_id")
+    private User verifiedBy;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -195,11 +211,11 @@ public class User {
     }
 
     public Long getVerifiedByUserId() {
-        return verifiedByUserId;
+        return verifiedBy == null ? null : verifiedBy.getId();
     }
 
-    public void setVerifiedByUserId(Long verifiedByUserId) {
-        this.verifiedByUserId = verifiedByUserId;
+    public void setVerifiedBy(User verifiedBy) {
+        this.verifiedBy = verifiedBy;
     }
 
     public Instant getCreatedAt() {

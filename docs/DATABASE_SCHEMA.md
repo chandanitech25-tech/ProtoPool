@@ -1,24 +1,152 @@
-# ProtoPool — Database Schema Documentation
+# ProtoPool database guide
 
-The full SQL blueprint lives in [schema.sql](file:///Users/chandanichaurasiya/Desktop/ProtoPool/database/schema.sql).
+Phase 2 mein do tables active hain. `users` account ka current state rakhti hai. `verification_requests` har application aur uska review decision rakhti hai. Isliye club ki rejected application aur uski resubmission dono history mein milti hain. [Active SQL](../database/schema.sql) · [Future modules ka alag blueprint](../database/future-schema.sql)
 
-## Entity Relationship Overview
+## Local MySQL setup
+
+Java 25, Python 3, MySQL client aur local MySQL server chahiye. Server ko generated passwords support karne chahiye. Mac par project root se ye command chalaayein.
+
+```bash
+cd /Users/chandanichaurasiya/Desktop/ProtoPool
+python3 database/setup_mysql.py
+```
+
+- Administrator password ek baar hidden terminal prompt mein enter karein. Helper har client connection ke liye private temporary directory mein mode-0600 options file use karta hai, phir usse remove karta hai. Secret command line ya SQL input mein nahi jaata.
+- Helper `protopool` database aur Phase 2 tables initialize karta hai. Naye `protopool_app@localhost` account ka generated password aur ek random JWT signing key repo root ki Git-ignored `.env` mein save hote hain. Nayi file ka mode `0600` hai, yani sirf owner read/write kar sakta hai. Existing account ke liye existing app password ka private prompt mil sakta hai. Existing `.env` preserve hoti hai.
+- Table creation repeatable hai. Setup keys, indexes, column definitions, storage engine aur collation check karta hai. Agar pehle se purani tables hain, discrepancy output par rukiye. Backup lekar reported differences ke liye reviewed migration apply karein, phir helper rerun karein. Pehle ke bootstrap se broad grants mile hon to database administrator ko unka review karna hoga.
+- Fresh setup mein runtime account ko `users` aur `verification_requests` par `SELECT, INSERT, UPDATE` milte hain. Is workstation par pehle se `protopool.*` par `SELECT, INSERT, UPDATE, DELETE` configured hain. Helper existing database-scoped DML ko accept karta hai aur dono active tables par required operations check karta hai. Schema creation alag administrator operation hai. [Grants](../database/mysql-init.sql) · [Schema checks](../database/check-schema.sql)
+
+Agar private configuration pehle se bani hai, read-only check chalaayein. Ye existing account, password aur data preserve karta hai.
+
+```bash
+python3 database/setup_mysql.py --check
+python3 -m unittest discover -s database -p 'test_*.py'
+```
+
+Naya account banate waqt generated password MySQL XML response mein field name se read hota hai. Special characters shell-quoted form mein save hote hain. Existing account ke liye nayi environment file likhne se pehle helper login verify karta hai.
+
+### Environment aur profiles
+
+| Setting | ProtoPool mein kaam |
+|---|---|
+| `DB_URL` | Local MySQL port 3306 aur database `protopool`. Template UTC session aur encrypted JDBC transport request karta hai. |
+| `DB_USERNAME`, `DB_PASSWORD` | Dedicated runtime user aur uska private password. |
+| `JWT_SECRET` | Stable server-side signing key. Restarts mein wahi key use karein. |
+| `SPRING_PROFILES_ACTIVE=mysql` | Base MySQL configuration aur Hibernate schema validation. |
+| `dev` | Developer ke liye in-memory H2. JVM band hone par records reset hote hain. |
+| `test` | JUnit ke liye H2 aur create/drop schema. Browser suite apna loopback-only dev JVM banati hai. |
+| `COOKIE_SECURE` | Local HTTP par false. HTTPS environment mein true. |
+| `PROTOPOOL_ADMIN_EMAIL`, `PROTOPOOL_ADMIN_PASSWORD` | Optional application administrator bootstrap. MySQL administrator se alag identity. |
+
+Spring shell ki exported variables padhta hai. Helper ki locally generated file ko ek subshell mein load karke smoke test chalaayein.
+
+```bash
+(
+  set -a
+  source ./.env
+  set +a
+  cd backend
+  ./mvnw -Pmysql-smoke verify
+)
+```
+
+Ye opt-in check real MySQL par do uniquely named `smoke-…@example.test` accounts aur ek verification request banata hai. Pehle JDBC se database, account aur schema check hota hai. Phir packaged app random loopback port par start hoti hai. Test registration, profile update, request submission aur direct SQL reads karta hai. Apna JVM band karke naya JVM start karta hai, fresh login aur admin access denial check karta hai, aur rows dobara padhta hai. Test records database mein review ke liye rehte hain. Port 8080 ka server apni jagah chalta hai.
+
+Interactive MySQL workspace bhi kholna ho aur port 8080 pe H2 chal raha ho, to root se alag port use karein.
+
+```bash
+(
+  set -a
+  source ./.env
+  set +a
+  cd backend
+  "$(/usr/libexec/java_home -v 25)/bin/java" -jar target/protopool-backend-0.1.0-SNAPSHOT.jar --server.address=127.0.0.1 --server.port=8081
+)
+```
+
+Is instance ka health check [localhost:8081/api/v1/health](http://localhost:8081/api/v1/health) hai. `data.database.engine` mein `MySQL`, `connected` mein `true` aur profile mein `mysql` dekhein. Is terminal mein Ctrl+C isi app ko stop karta hai.
+
+### Security
+
+Passwords, JWT secrets aur bootstrap inputs backend process tak rakhein. Real credentials ke saath Maven debug output ya shell tracing enable karne se secrets record ho sakte hain. Local template mein MySQL TLS required hai. Remote host ki identity verify karne ke liye trusted CA aur hostname verification configure karna alag deployment decision hai. [MySQL generated passwords](https://dev.mysql.com/doc/refman/8.4/en/password-management.html) · [Connector/J TLS modes](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-security.html)
+
+## Tables aur mappings
+
+| Mapping | Database rule |
+|---|---|
+| `users.id`, `verification_requests.id` | Signed `BIGINT` auto-increment primary keys. Java mein `Long` aur identity generation. |
+| `users.email` | Required, unique, baseline collation mein case-insensitive. Registration email normalize karti hai. |
+| `verification_requests.user_id` | Required foreign key to applicant. Applicant delete hone par uski requests cascade hoti hain. |
+| `verification_requests.reviewed_by_user_id`, `users.verified_by_user_id` | Optional foreign keys to reviewer. Reviewer delete hone par reference null hota hai. Role permission service/controller check karte hain. |
+| Role aur status | Java enum ke naam `VARCHAR(32)` mein store hote hain. Enum order badalne se saved values ka matlab kaayam rehta hai. |
+| Dates aur trust score | Java `Instant` ke liye MySQL `TIMESTAMP(6)`, UTC connection. Trust score `DECIMAL(4,2)`. |
+| Indexes | Unique email login lookup ke liye. `(status, submitted_at)` review queue ke liye. `(user_id, submitted_at)` personal history ke liye. Role/verification aur account status ke lookup indexes bhi hain. |
 
 ```mermaid
 erDiagram
-    USERS ||--o{ EQUIPMENT_ITEMS : owns
-    EQUIPMENT_ITEMS ||--o| EQUIPMENT_SPECS : has
-    USERS ||--o{ BOOKINGS : borrows
-    EQUIPMENT_ITEMS ||--o{ BOOKINGS : reserved_in
-    EQUIPMENT_ITEMS ||--o{ CONDITION_LOGS : audited_in
-    BOOKINGS ||--o{ CONDITION_LOGS : tracks
-    USERS ||--o{ WAITLIST_ENTRIES : joins
-    EQUIPMENT_ITEMS ||--o{ WAITLIST_ENTRIES : queues
-    USERS ||--o{ PROJECT_BOMS : creates
+    USERS ||--o{ VERIFICATION_REQUESTS : submits
+    USERS o|--o{ VERIFICATION_REQUESTS : reviews
+    USERS o|--o{ USERS : verifies
 ```
 
-## Key Design Decisions
-1. **InnoDB Engine + `utf8mb4`:** Supports ACID transactions, row-level locking for concurrency-safe bookings, and full Unicode text.
-2. **Optimistic + Pessimistic Locking:** `bookings.version` supports optimistic concurrency checks while `equipment_items` supports `SELECT ... FOR UPDATE` during slot reservation.
-3. **Normalized Hardware Specs (`equipment_specs`):** Separates COA attributes (logic voltage, bus interfaces, max current) from marketplace pricing/inventory for fast compatibility rule evaluation.
-4. **Composite Slot Index (`idx_booking_slot`):** Accelerates availability calendar and interval-overlap queries on `(equipment_id, start_date, end_date, status)`.
+Browser form → authenticated controller → service transaction → Spring Data repository → Hibernate → JDBC connection → MySQL/InnoDB. Approval mein request ka decision aur applicant ka verification status ek transaction mein save hote hain. Browser ko public response DTO milta hai.
+
+## Regression testing
+
+Project root se ye commands chalaayein.
+
+```bash
+cd backend
+./mvnw clean verify
+./mvnw -Pbrowser clean verify
+```
+
+- Normal suite H2 par existing auth/health tests aur database constraints check karti hai. Direct SQL se duplicate email aur invalid applicant/reviewer references reject hone chahiye. Rollback test account aur initial application dono ko check karta hai.
+- Browser profile ko Node 20+, npm aur installed Google Chrome chahiye. Alternate Chromium executable ke liye `CHROME_BIN` set karein. Maven pinned test-only dependencies install karta hai aur built JAR ke against independent browser sessions chalata hai. Har run mein fresh database aur generated credentials use hote hain. Expiry test short-lived session ko naturally expire hone deta hai.
+- MySQL result sirf `-Pmysql-smoke verify` ki successful real-database run ke baad record karein.
+
+## Viva ke liye
+
+| Concept | ProtoPool se example |
+|---|---|
+| DBMS | MySQL woh software hai jo tables, permissions, constraints aur committed data manage karta hai. |
+| JDBC | Java ka database interface. MySQL driver SQL aur result rows ko app tak le jaata hai. |
+| Hibernate ORM | Java `User` object ke fields ko `users` table ki columns se map karta hai. |
+| Spring Data JPA | Repository interfaces se entity save aur email lookup jaise operations milte hain. |
+| Primary key | `users.id` ek account ki stable, unique pehchaan hai. |
+| Foreign key | `verification_requests.user_id` ko kisi existing applicant ki ID honi chahiye. |
+| Normalization | Account details ek jagah rehti hain. Multiple submissions applicant ki ID reference karti hain. |
+| Transaction | Approval ke related writes saath commit hote hain. Failure par rollback database ko aadhi update se bachata hai. |
+| Connection pooling | HikariCP JDBC connections reuse karta hai. Har API request ko naya database login kholne ka kharcha bachata hai. |
+| Database indexing | Email index row lookup ko fast banata hai. Har extra index insert/update ka kuch cost bhi badhata hai. |
+| Environment variables | Shell runtime par DB password aur JWT secret Java ko deti hai. Ek hi JAR alag settings se chal sakta hai. |
+| Data persistence | MySQL mein committed account app restart ke baad bhi milta hai. Smoke test naye JVM se login aur SQL lookup karke isi property ko verify karta hai. |
+
+## Phase 2E security review
+
+Login BCrypt hash verify karta hai. Signed JWT ka expiry aur signature validate hota hai, phir backend database se account status aur current role load karta hai. Browser ko HttpOnly, SameSite=Lax authentication cookie milti hai. Cookie session ke writes mein CSRF header chahiye, including requests with an additional Authorization header. Bearer-only clients ki existing policy supported hai. Login throttling directly connected client address use karti hai. Trusted reverse proxy configuration deployment ke waqt review karein.
+
+Platform Admin public registration se available nahi hai. Is workstation ke MySQL verification ke samay active Platform Admin count zero tha. Agar admin UI manually use karna hai, project root se macOS zsh mein ye one-time bootstrap chalaayein. Ek unused email aur unique password choose karein (kam se kam 8 characters, BCrypt ke liye adhiktam 72 bytes).
+
+```zsh
+(
+  set -a
+  source ./.env
+  set +a
+  read -rs 'PROTOPOOL_ADMIN_EMAIL?New admin email (hidden): '
+  echo
+  read -rs 'PROTOPOOL_ADMIN_PASSWORD?New admin password (hidden): '
+  echo
+  export PROTOPOOL_ADMIN_EMAIL PROTOPOOL_ADMIN_PASSWORD
+  "$(/usr/libexec/java_home -v 25)/bin/java" -jar backend/target/protopool-backend-0.1.0-SNAPSHOT.jar \
+    --spring.profiles.active=mysql --server.address=127.0.0.1 --server.port=0
+)
+```
+
+Bootstrap confirmation ke baad isi temporary process ko Ctrl+C se band karein. Persistent app par [sign in](http://localhost:8081/login.html) karein. Existing email par bootstrap service account ka role ya password change nahi karti. Agar admin account already maujood hai, uske normal sign-in flow ka use karein.
+
+### Verified local baseline
+
+`./mvnw -Pbrowser,mysql-smoke clean verify` ne 20 Java unit/H2 tests, 5 headless Chrome scenarios aur 1 real MySQL restart integration test pass kiya. MySQL test mein student aur owner ki separate sessions, updated profile, pending request, direct SQL reads aur fresh JVM ke baad authorization verify hua. Three Python setup-helper regression tests bhi pass hue.
+
+MySQL workspace [localhost:8081](http://localhost:8081) par hai. Health endpoint se profile, engine aur connectivity check karein. Inactivity ke baad aayi historical HikariCP clock-leap warning ka cause establish nahi hua. Is verification mein database reads, writes aur restart successful the. Agar active use mein warnings repeat hon aur saath mein connection timeouts bhi aayen, unke timestamps ko machine sleep/wake aur resource use se correlate karein.

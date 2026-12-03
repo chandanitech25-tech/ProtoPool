@@ -43,7 +43,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain
     ) throws ServletException, IOException {
-        String token = resolveToken(request);
+        String token = cookieToken(request);
+        if (token == null) token = bearerToken(request);
 
         if (token != null && SecurityContextHolder.getContext().getAuthentication() == null) {
             if (jwtService.isTokenValid(token)) {
@@ -71,7 +72,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
-    private String resolveToken(HttpServletRequest request) {
+    public boolean isBearerOnlyRequest(HttpServletRequest request) {
+        return cookieToken(request) == null && bearerToken(request) != null;
+    }
+
+    private String cookieToken(HttpServletRequest request) {
         Cookie[] cookies = request.getCookies();
         if (cookies != null) {
             for (Cookie cookie : cookies) {
@@ -83,6 +88,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
         }
 
+        return null;
+    }
+
+    private String bearerToken(HttpServletRequest request) {
         String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             String candidate = authHeader.substring(7).trim();

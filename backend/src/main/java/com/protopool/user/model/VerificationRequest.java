@@ -11,7 +11,12 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 
@@ -19,7 +24,10 @@ import java.time.Instant;
  * Normalized verification request entity tracking owner and college/club vetting workflows.
  */
 @Entity
-@Table(name = "verification_requests")
+@Table(name = "verification_requests", indexes = {
+        @Index(name = "idx_verif_status_submitted", columnList = "status, submitted_at"),
+        @Index(name = "idx_verif_user_submitted", columnList = "user_id, submitted_at")
+})
 public class VerificationRequest {
 
     @Id
@@ -27,10 +35,12 @@ public class VerificationRequest {
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @OnDelete(action = OnDeleteAction.CASCADE)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "requested_role", nullable = false, length = 32)
     private Role requestedRole;
 
@@ -44,14 +54,17 @@ public class VerificationRequest {
     private String justificationNotes;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(nullable = false, length = 32)
     private VerificationStatus status = VerificationStatus.PENDING;
 
     @Column(name = "admin_remarks", length = 500)
     private String adminRemarks;
 
-    @Column(name = "reviewed_by_user_id")
-    private Long reviewedByUserId;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @OnDelete(action = OnDeleteAction.SET_NULL)
+    @JoinColumn(name = "reviewed_by_user_id")
+    private User reviewedBy;
 
     @Column(name = "submitted_at", nullable = false, updatable = false)
     private Instant submittedAt;
@@ -134,11 +147,11 @@ public class VerificationRequest {
     }
 
     public Long getReviewedByUserId() {
-        return reviewedByUserId;
+        return reviewedBy == null ? null : reviewedBy.getId();
     }
 
-    public void setReviewedByUserId(Long reviewedByUserId) {
-        this.reviewedByUserId = reviewedByUserId;
+    public void setReviewedBy(User reviewedBy) {
+        this.reviewedBy = reviewedBy;
     }
 
     public Instant getSubmittedAt() {

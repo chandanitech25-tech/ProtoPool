@@ -79,7 +79,7 @@ public class AuthController {
             @Valid @RequestBody LoginRequest request,
             HttpServletRequest httpRequest
     ) {
-        AuthResult result = authService.login(request, resolveClientIp(httpRequest));
+        AuthResult result = authService.login(request, httpRequest.getRemoteAddr());
         ResponseCookie cookie = buildAuthCookie(result.token(), Duration.ofSeconds(result.expiresInSeconds()));
 
         return ResponseEntity.ok()
@@ -106,13 +106,5 @@ public class AuthController {
                 .path("/")
                 .maxAge(maxAge)
                 .build();
-    }
-
-    private String resolveClientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
     }
 }

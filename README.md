@@ -11,7 +11,7 @@ ProtoPool is a scalable peer-to-peer and institutional hardware-sharing platform
 - **Frontend:** HTML5, CSS3, Vanilla JavaScript (ES Modules)
 - **Backend:** Java 25 (LTS), Spring Boot 3.5.16, Spring MVC, Spring Security, Hibernate / Spring Data JPA, Bean Validation, Actuator
 - **Database:** MySQL 8+ (with H2 MySQL-mode for isolated tests and optional local `dev` fallback)
-- **Testing:** JUnit 5, Mockito, Spring MockMvc
+- **Testing:** JUnit 5, Mockito, Spring MockMvc, opt-in Playwright/Chrome regression
 - **Build & Tooling:** Maven Wrapper (`./mvnw`), Git
 - **Planned Extensions:** DSA & COA compatibility/optimization engines (Java), Python demand forecasting (`analytics/`), optional C/C++ hardware integration (`hardware/`)
 
@@ -28,7 +28,7 @@ ProtoPool/
 ├── analytics/                # Future Python demand forecasting module
 ├── hardware/                 # Optional future C/C++ hardware integration
 ├── database/
-│   └── schema.sql            # Proposed MySQL database schema
+│   └── schema.sql            # Active Phase 2 MySQL baseline
 ├── docs/
 │   ├── ARCHITECTURE.md       # Modular monolith architecture & CS pillars
 │   ├── DATABASE_SCHEMA.md    # ER diagram & schema notes
@@ -67,40 +67,29 @@ On macOS environments with multiple JDKs installed (e.g., Java 26/27 alongside J
 
 ## Setup & Running Locally
 
-### 1. Configure Environment Variables (for MySQL Mode)
+### Phase 2 databases and verification
 
-```bash
-cp .env.example .env
-# Edit .env with your local MySQL DB_USERNAME and DB_PASSWORD
-```
-
-Create the `protopool` database using [database/schema.sql](database/schema.sql) (or grant privileges so `createDatabaseIfNotExist=true` can initialize it).
-
-### 2. Run Tests
+Java 25 ke saath ye commands project root se chalaayein.
 
 ```bash
 cd backend
-./mvnw test
+./mvnw clean verify
+./mvnw -Pbrowser verify
 ```
 
-### 3. Run the Application
-
-**Option A — Quick Local Verification (`dev` profile, no MySQL credentials required):**
+Pehli command JUnit suite aur executable JAR build karti hai. Doosri Chrome mein isolated H2 workspaces ke against browser regression bhi chalati hai. Browser suite ke liye Node 20+, npm aur Chrome chahiye.
 
 ```bash
-cd backend
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
 ```
 
-**Option B — MySQL Mode (using `.env` environment variables):**
+`dev` in-memory H2 use karta hai. Local MySQL provisioning, private environment setup, restart verification aur viva notes [database guide](docs/DATABASE_SCHEMA.md) mein hain. MySQL mode mein Hibernate startup par existing schema validate karta hai.
 
-```bash
-set -a && source .env && set +a
-cd backend
-./mvnw spring-boot:run
-```
+### Phase 2D/2E MySQL workspace
 
-### 4. Access the Application
+Verified local MySQL app [localhost:8081](http://localhost:8081/) par hai. H2 development instance port 8080 use karta hai. Private setup, full regression commands aur one-time Platform Admin bootstrap [database guide](docs/DATABASE_SCHEMA.md) mein hain.
+
+### Access the H2 development application
 
 - **Web UI:** http://localhost:8080
 - **Health Diagnostics API:** http://localhost:8080/api/v1/health
