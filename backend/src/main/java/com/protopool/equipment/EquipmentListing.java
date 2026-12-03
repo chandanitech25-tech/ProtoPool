@@ -72,4 +72,21 @@ public class EquipmentListing {
 
     @PrePersist void create() { createdAt = updatedAt = Instant.now(); }
     @PreUpdate void update() { updatedAt = Instant.now(); }
+
+    public Long getId() { return id; }
+    public User getOwner() { return owner; }
+    public EquipmentCategory getCategory() { return category; }
+    public String getName() { return name; }
+    public String getLocation() { return location; }
+    public int getQuantity() { return quantity; }
+    public Condition getCondition() { return condition; }
+    public Status getStatus() { return status; }
+    public long getVersion() { return version; }
+
+    public void syncAvailableStock(int availableQuantity) {
+        this.quantity = Math.max(1, availableQuantity);
+        if (availableQuantity <= 0 && this.status == Status.ACTIVE) {
+            this.status = Status.INACTIVE;
+        }
+    }
 }

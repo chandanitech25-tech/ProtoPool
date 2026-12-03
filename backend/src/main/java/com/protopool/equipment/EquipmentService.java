@@ -1,6 +1,7 @@
 package com.protopool.equipment;
 
 import com.protopool.common.exception.*;
+import com.protopool.inventory.service.InventoryService;
 import com.protopool.user.model.*;
 import com.protopool.user.service.UserService;
 import jakarta.persistence.EntityManager;
@@ -28,15 +29,17 @@ public class EquipmentService {
     private final UserService users;
     private final EntityManager em;
     private final ListingImages images;
+    private final InventoryService inventoryService;
 
     EquipmentService(Listings listings, Categories categories, Wishes wishes, UserService users,
-                     EntityManager em, ListingImages images) {
+                     EntityManager em, ListingImages images, InventoryService inventoryService) {
         this.listings=listings;
         this.categories=categories;
         this.wishes=wishes;
         this.users=users;
         this.em=em;
         this.images=images;
+        this.inventoryService=inventoryService;
     }
 
     public List<Category> categories() {
@@ -77,7 +80,12 @@ public class EquipmentService {
             return cb.and(filters.toArray(Predicate[]::new));
         };
         var result = listings.findAll(spec, PageRequest.of(page,size,sort));
-        return new Results(result.map(e -> Result.from(e,false)).getContent(),page,result.getTotalPages(),result.getTotalElements());
+        var pageItems = result.getContent();
+        var quantities = inventoryService.resolveAvailableQuantities(pageItems.stream().map(e -> e.id).toList());
+        var mapped = pageItems.stream()
+                .map(e -> Result.from(e, false, quantities.getOrDefault(e.id, e.quantity)))
+                .toList();
+        return new Results(mapped, page, result.getTotalPages(), result.getTotalElements());
     }
 
     private static String trimToNull(String value) {
@@ -101,7 +109,11 @@ public class EquipmentService {
     }
 
     private static ResourceNotFoundException missing() { return new ResourceNotFoundException("Listing not found."); }
-    public Result details(long id, String email) { return Result.from(visible(id,email),true); }
+    public Result details(long id, String email) {
+        var e = visible(id, email);
+        int available = inventoryService.resolveMarketplaceAvailableQuantity(e.id, e.quantity);
+        return Result.from(e, true, available);
+    }
     public byte[] image(long id, String email) { return images.read(visible(id,email).imageKey); }
 
     private User publisher(String email) {
@@ -111,7 +123,11 @@ public class EquipmentService {
     }
 
     public List<Result> mine(String email) {
-        return listings.findByOwnerIdOrderByIdDesc(publisher(email).getId()).stream().map(e -> Result.from(e,true)).toList();
+        User owner = publisher(email);
+        var quantities = inventoryService.resolveAvailableQuantitiesForOwner(owner.getId());
+        return listings.findByOwnerIdOrderByIdDesc(owner.getId()).stream()
+                .map(e -> Result.from(e, true, quantities.getOrDefault(e.id, e.quantity)))
+                .toList();
     }
 
     private EquipmentListing owned(long id, String email) {
@@ -126,25 +142,35 @@ public class EquipmentService {
     @Transactional
     public Result create(String email, Input input) {
         var e = new EquipmentListing();
-        e.owner=publisher(email);
-        return save(e,input);
+        User owner = publisher(email);
+        e.owner = owner;
+        applyFields(e, input, true);
+        EquipmentListing saved = listings.saveAndFlush(e);
+        var inv = inventoryService.initializeForListing(saved, input.quantity(), owner, "Initial equipment listing");
+        return Result.from(saved, true, inv.getAvailableQuantity());
     }
 
     @Transactional
     public Result edit(long id, String email, Input input) {
-        var e=owned(id,email);
-        checkVersion(e,input.version());
-        return save(e,input);
+        var e = owned(id, email);
+        checkVersion(e, input.version());
+        inventoryService.syncBulkAvailableFromListingEdit(e, input.quantity(), e.owner);
+        applyFields(e, input, false);
+        EquipmentListing saved = listings.saveAndFlush(e);
+        int available = inventoryService.resolveMarketplaceAvailableQuantity(saved.id, saved.quantity);
+        return Result.from(saved, true, available);
     }
 
-    private Result save(EquipmentListing e, Input in) {
+    private void applyFields(EquipmentListing e, Input in, boolean setInitialQuantity) {
         e.category=categories.findById(in.categoryId()).orElseThrow(() -> new BadRequestException("Unknown category."));
         e.name=in.name().strip();
         e.brand=trimToNull(in.brand());
         e.model=trimToNull(in.model());
         e.description=in.description().strip();
         e.location=in.location().strip();
-        e.quantity=in.quantity();
+        if (setInitialQuantity) {
+            e.quantity = in.quantity();
+        }
         e.dailyRate=in.dailyRate();
         e.deposit=in.deposit();
         e.replacementCost=in.replacementCost();
@@ -157,15 +183,19 @@ public class EquipmentService {
                 e.specifications.put(key.strip(),value.strip());
             });
         }
-        return Result.from(listings.saveAndFlush(e),true);
     }
 
     @Transactional
     public Result status(long id, String email, StatusChange change) {
         var e=owned(id,email);
         checkVersion(e,change.version());
+        if (change.status() == Status.ACTIVE) {
+            inventoryService.assertCanActivateListing(e.id);
+        }
         e.status=change.status();
-        return Result.from(listings.saveAndFlush(e),true);
+        EquipmentListing saved = listings.saveAndFlush(e);
+        int available = inventoryService.resolveMarketplaceAvailableQuantity(saved.id, saved.quantity);
+        return Result.from(saved, true, available);
     }
 
     @Transactional
@@ -180,12 +210,19 @@ public class EquipmentService {
             }
         });
         e.imageKey=newKey;
-        return Result.from(listings.saveAndFlush(e),true);
+        EquipmentListing saved = listings.saveAndFlush(e);
+        int available = inventoryService.resolveMarketplaceAvailableQuantity(saved.id, saved.quantity);
+        return Result.from(saved, true, available);
     }
 
     public List<Result> wishlist(String email) {
-        return wishes.saved(users.getUserByEmail(email).getId()).stream().filter(EquipmentService::publicListing)
-                .map(e -> Result.from(e,false)).toList();
+        var saved = wishes.saved(users.getUserByEmail(email).getId()).stream()
+                .filter(EquipmentService::publicListing)
+                .toList();
+        var quantities = inventoryService.resolveAvailableQuantities(saved.stream().map(e -> e.id).toList());
+        return saved.stream()
+                .map(e -> Result.from(e, false, quantities.getOrDefault(e.id, e.quantity)))
+                .toList();
     }
 
     @Transactional

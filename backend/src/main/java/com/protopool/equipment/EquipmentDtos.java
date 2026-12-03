@@ -27,13 +27,17 @@ public final class EquipmentDtos {
                          BigDecimal dailyRate, BigDecimal deposit, BigDecimal replacementCost, String imageUrl,
                          Status status, boolean sample, long version, Instant createdAt, Instant updatedAt) {
         static Result from(EquipmentListing e, boolean includeSpecs) {
+            return from(e, includeSpecs, e.quantity);
+        }
+
+        static Result from(EquipmentListing e, boolean includeSpecs, int availableQuantity) {
             User owner = e.owner;
             String image = e.imageKey == null ? null : "/api/v1/equipment/" + e.id + "/image?v=" + e.version;
             if (e.sample && e.imageKey != null && e.imageKey.startsWith("sample-")) image = "/assets/samples/" + e.imageKey.substring(7) + ".webp";
             return new Result(e.id,e.name,e.category.getId(),e.category.getName(),e.brand,e.model,
                     e.description,includeSpecs ? Map.copyOf(e.specifications) : Map.of(),owner.getId(),owner.getFullName(),
                     owner.getVerificationStatus()==VerificationStatus.VERIFIED && owner.getAccountStatus()==AccountStatus.ACTIVE,
-                    e.location,e.quantity,e.condition,e.dailyRate,e.deposit,e.replacementCost,image,e.status,
+                    e.location,availableQuantity,e.condition,e.dailyRate,e.deposit,e.replacementCost,image,e.status,
                     e.sample,e.version,e.createdAt,e.updatedAt);
         }
     }

@@ -191,7 +191,7 @@
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-failsafe-plugin</artifactId>
                         <configuration>
-                            <includes><include>**/MysqlPersistenceIT.java</include></includes>
+                            <includes><include>**/Mysql*IT.java</include></includes>
                             <systemPropertyVariables>
                                 <smoke.jar>${project.build.directory}/${project.build.finalName}.jar</smoke.jar>
                             </systemPropertyVariables>

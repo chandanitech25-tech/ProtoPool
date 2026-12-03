@@ -126,9 +126,9 @@ class MysqlPersistenceIT {
         }
     }
 
-    private static class Server implements AutoCloseable {
-        private final Process child;
-        private final String origin;
+    static class Server implements AutoCloseable {
+        final Process child;
+        final String origin;
 
         Server(String adminEmail, String adminPassword) throws Exception {
             var builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
@@ -170,7 +170,7 @@ class MysqlPersistenceIT {
         }
     }
 
-    private static class Client {
+    static class Client {
         private final String origin;
         private final CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
         private final HttpClient http = HttpClient.newBuilder().cookieHandler(cookies).build();
@@ -186,7 +186,7 @@ class MysqlPersistenceIT {
             call("POST", "/api/v1/auth/login", Map.of("email", email, "password", password), 200);
         }
 
-        JsonNode call(String method, String path, Map<String, Object> data, int status) throws Exception {
+        HttpResponse<String> send(String method, String path, Map<String, Object> data) throws Exception {
             var request = HttpRequest.newBuilder(URI.create(origin + path)).timeout(Duration.ofSeconds(10));
             if (data != null) {
                 if (cookies.getCookieStore().getCookies().stream().noneMatch(c -> c.getName().equals("XSRF-TOKEN"))) {
@@ -198,8 +198,12 @@ class MysqlPersistenceIT {
                 request.header("Content-Type", "application/json").method(method,
                         HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(data)));
             }
-            var response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
-            assertEquals(status, response.statusCode(), method + " " + path);
+            return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        }
+
+        JsonNode call(String method, String path, Map<String, Object> data, int status) throws Exception {
+            var response = send(method, path, data);
+            assertEquals(status, response.statusCode(), method + " " + path + " -> " + response.body());
             return JSON.readTree(response.body()).path("data");
         }
     }

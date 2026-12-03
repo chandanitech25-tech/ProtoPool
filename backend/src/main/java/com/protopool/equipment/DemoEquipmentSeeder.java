@@ -2,6 +2,7 @@ package com.protopool.equipment;
 
 import com.protopool.equipment.EquipmentListing.Condition;
 import com.protopool.equipment.EquipmentListing.Status;
+import com.protopool.inventory.service.InventoryService;
 import com.protopool.user.model.AccountStatus;
 import com.protopool.user.model.Role;
 import com.protopool.user.model.User;
@@ -41,17 +42,20 @@ public class DemoEquipmentSeeder implements ApplicationRunner {
     private final Categories categories;
     private final Listings listings;
     private final PasswordEncoder passwordEncoder;
+    private final InventoryService inventoryService;
 
     DemoEquipmentSeeder(
             UserRepository userRepository,
             Categories categories,
             Listings listings,
-            PasswordEncoder passwordEncoder
+            PasswordEncoder passwordEncoder,
+            InventoryService inventoryService
     ) {
         this.userRepository = userRepository;
         this.categories = categories;
         this.listings = listings;
         this.passwordEncoder = passwordEncoder;
+        this.inventoryService = inventoryService;
     }
 
     @Override
@@ -95,7 +99,9 @@ public class DemoEquipmentSeeder implements ApplicationRunner {
             item.status = Status.ACTIVE;
             item.sample = true;
             item.specifications.putAll(spec.specifications());
-            listings.save(item);
+            EquipmentListing saved = listings.saveAndFlush(item);
+            inventoryService.initializeForListing(saved, saved.getQuantity(), demoClub,
+                    "Demo equipment catalog initialization");
             inserted++;
         }
 
