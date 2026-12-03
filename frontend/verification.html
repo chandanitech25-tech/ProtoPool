@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0F172A">
+    <title>Account verification · ProtoPool</title>
+    <link rel="icon" href="/favicon.svg">
+    <link rel="stylesheet" href="/css/workspace.css">
+</head>
+<body data-workspace="verification">
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="topbar"><div class="wide nav-row"><a class="brand" href="/" aria-label="ProtoPool home"><img src="/favicon.svg" width="40" height="40" alt="">ProtoPool</a>
+        <nav aria-label="Workspace">
+            <a href="/dashboard.html">Overview</a>
+            <a href="/verification.html" id="verification-link" hidden>Verification</a>
+            <a href="/profile.html">Profile</a>
+            <button type="button" class="quiet" id="logout" hidden>Sign out</button>
+        </nav>
+    </div></header>
+    <main id="content" class="wide workspace">
+        <p class="kicker" id="role-label">Workspace</p><h1 id="title">Account verification</h1>
+        <p class="intro" id="intro">Submit your affiliation for review and track the decision.</p>
+        <p class="notice" id="notice" role="status" aria-live="polite"></p>
+        <div id="loading" role="status">Loading your workspace…</div>
+        <button type="button" id="retry" class="secondary" hidden>Retry loading</button>
+        <div id="view" hidden><div class="columns"><div class="stack"><section class="panel"><p class="kicker">Current status</p><h2 id="verification-state"></h2><p id="guidance"></p></section>
+ <section class="panel" id="apply" hidden><h2>Verification request</h2><form id="verification-form"><label class="field">Organization or lab<input type="text" name="organizationName" minlength="2" maxlength="160" required></label><label class="field">Document reference (optional)<input type="text" name="documentReference" maxlength="255"></label><label class="field">Reason for verification<textarea name="justificationNotes" minlength="10" maxlength="600" rows="4" required></textarea></label>
+ <button class="primary" type="submit">Submit request</button></form></section></div>
+ <section class="panel"><h2>Submission history</h2><div id="history"></div></section></div></div>
+    </main>
+    <script type="module" src="/js/workspace.js"></script>
+</body></html>

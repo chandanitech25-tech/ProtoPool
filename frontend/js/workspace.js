@@ -1,0 +1,214 @@
+import {api, ME, HISTORY, QUEUE} from "./api.js";
+import {bindForm, message} from "./forms.js";
+
+const $ = selector => document.querySelector(selector);
+const page = document.body.dataset.workspace;
+const roles = {STUDENT: "Student", OWNER: "Equipment owner", CLUB_ADMIN: "Club admin", PLATFORM_ADMIN: "Platform admin"};
+const statuses = {PENDING: "Pending", VERIFIED: "Approved", REJECTED: "Rejected"};
+const tools = {
+    STUDENT: ["Equipment marketplace", "My bookings", "Smart Project Builder"],
+    OWNER: ["Equipment management", "Rental analytics"],
+    CLUB_ADMIN: ["Laboratory inventory", "Resource bookings"]
+};
+const isApplicant = role => role === "OWNER" || role === "CLUB_ADMIN";
+const node = (tag, text, className) => {
+    const element = document.createElement(tag);
+    if (text != null) element.textContent = text;
+    if (className) element.className = className;
+    return element;
+};
+
+function showAccount(profile) {
+    $("#role-label").textContent = roles[profile.role] + " workspace";
+    $("#verification-link").hidden = !isApplicant(profile.role);
+    $("#logout").hidden = false;
+    const list = $("#summary");
+    if (!list) return;
+    const facts = [
+        ["Name", profile.fullName], ["Email", profile.email], ["Role", roles[profile.role]],
+        ["Account", profile.accountStatus.toLowerCase()], ["Verification", statuses[profile.verificationStatus]]
+    ];
+    if (profile.institutionName) facts.push(["Institution", profile.institutionName]);
+    list.replaceChildren(...facts.map(([label, value]) => {
+        const row = node("div", null, "fact");
+        row.append(node("dt", label), node("dd", value));
+        return row;
+    }));
+}
+
+function showProfile(profile) {
+    const form = $("#profile-form");
+    for (const key of ["fullName", "institutionName", "phoneNumber", "bio"]) {
+        form.elements[key].value = profile[key] || "";
+    }
+    bindForm(form, async values => {
+        const fullName = values.fullName.trim();
+        const phoneNumber = values.phoneNumber.trim();
+        if (fullName.length < 2) throw new Error("Enter at least two characters for your name.");
+        if (phoneNumber && !/^[0-9+()\s-]{7,20}$/.test(phoneNumber)) throw new Error("Use 7–20 digits or phone symbols.");
+        const updated = await api(ME, "PUT", {fullName, phoneNumber, institutionName: values.institutionName.trim(), bio: values.bio.trim()});
+        showAccount(updated);
+        for (const key of ["fullName", "institutionName", "phoneNumber", "bio"]) form.elements[key].value = updated[key] || "";
+        message("Profile saved.");
+    });
+}
+
+function requestCard(item, admin = false) {
+    const article = node("article", null, "entry");
+    article.append(node("h3", item.organizationName), node("p", statuses[item.status], "request-status"));
+    if (admin) article.append(node("p", item.applicantName + " · " + roles[item.requestedRole]), node("p", item.applicantEmail));
+    article.append(node("p", item.justificationNotes));
+    if (item.documentReference) article.append(node("p", "Document reference · " + item.documentReference));
+    if (item.adminRemarks) article.append(node("p", "Review notes · " + item.adminRemarks));
+    const date = new Date(item.submittedAt);
+    const time = node("time", "Submitted " + date.toLocaleDateString(undefined, {dateStyle: "medium"}));
+    time.dateTime = item.submittedAt;
+    article.append(time);
+    return article;
+}
+
+async function verification(profile) {
+    if (!isApplicant(profile.role)) {
+        location.replace("/dashboard.html");
+        return;
+    }
+    async function render(latest) {
+        const history = await api(HISTORY);
+        const approved = latest.verificationStatus === "VERIFIED";
+        const pending = history.some(request => request.status === "PENDING");
+        $("#verification-state").textContent = approved ? "Approved" : pending ? "Pending review" :
+            latest.verificationStatus === "REJECTED" ? "Rejected" : "Awaiting submission";
+        $("#guidance").textContent = approved ? "Your account has been verified." : pending ?
+            "A platform administrator will review your request." : "Send your affiliation and supporting details for review.";
+        $("#apply").hidden = approved || pending;
+        $("#history").replaceChildren(...(history.length ? history.map(item => requestCard(item)) : [node("p", "No requests submitted yet.")]));
+    }
+    await render(profile);
+    const form = $("#verification-form");
+    form.elements.organizationName.value = profile.institutionName || "";
+    bindForm(form, async values => {
+        const organizationName = values.organizationName.trim();
+        const justificationNotes = values.justificationNotes.trim();
+        if (organizationName.length < 2 || justificationNotes.length < 10) throw new Error("Enter an organization name and at least 10 characters explaining your affiliation.");
+        await api(HISTORY, "POST", {organizationName, justificationNotes, documentReference: values.documentReference.trim()});
+        $("#apply").hidden = true;
+        message("Request submitted.");
+        try {
+            await render(await api(ME));
+        } catch (error) {
+            $("#retry").hidden = false;
+            message("Request submitted. Refresh to load your updated history. " + error.message, true);
+        }
+    });
+}
+
+let queueVersion = 0;
+const queueMessage = (text, error = false) => message(text, error, $("#queue-notice"));
+
+function decisionForm(item) {
+    const form = node("form");
+    const label = node("label", "Review notes (required for rejection)", "field");
+    const remarks = node("textarea");
+    remarks.name = "remarks";
+    remarks.maxLength = 500;
+    label.append(remarks);
+    const actions = node("div", null, "actions");
+    for (const action of ["approve", "reject"]) {
+        const button = node("button", action === "approve" ? "Approve request" : "Reject request", action === "approve" ? "primary" : "secondary");
+        button.type = "submit";
+        button.value = action;
+        actions.append(button);
+    }
+    form.append(label, actions);
+    bindForm(form, async (values, button) => {
+        const reason = values.remarks.trim();
+        if (button.value === "reject" && !reason) throw new Error("Enter a rejection reason for the applicant.");
+        await api(QUEUE + "/" + item.id + "/" + button.value, "POST", {remarks: reason});
+        await loadQueue(button.value === "reject" ? "Request rejected." : "Request approved.");
+    }, queueMessage);
+    return form;
+}
+
+async function loadQueue(success = "") {
+    const version = ++queueVersion;
+    const filter = $("#filter").value;
+    $("#queue").replaceChildren();
+    queueMessage("Loading verification requests…");
+    try {
+        const items = await api(QUEUE + (filter ? "?status=" + encodeURIComponent(filter) : ""));
+        if (version !== queueVersion) return;
+        for (const item of items) {
+            const card = requestCard(item, true);
+            if (item.status === "PENDING") card.append(decisionForm(item));
+            $("#queue").append(card);
+        }
+        queueMessage([success, items.length ? "" : "No verification requests in this view."].filter(Boolean).join(" "));
+    } catch (error) {
+        if (version === queueVersion) queueMessage([success, error.message].filter(Boolean).join(" "), true);
+    }
+}
+
+async function dashboard(data) {
+    const profile = data.profile;
+    $("#title").textContent = roles[profile.role] + " dashboard";
+    $("#welcome").textContent = "Welcome, " + profile.fullName;
+    $("#dashboard-guidance").textContent = isApplicant(profile.role) && !data.privilegedFeaturesEnabled ?
+        "Check your verification page for submission details and review updates." : data.verificationGuidance;
+    $("#verify-action").hidden = !isApplicant(profile.role);
+    if (profile.role === "PLATFORM_ADMIN") {
+        $("#tools").hidden = true;
+        $("#review").hidden = false;
+        $("#filter").addEventListener("change", () => loadQueue());
+        $("#refresh-queue").addEventListener("click", () => loadQueue());
+        await loadQueue();
+        return;
+    }
+    for (const title of tools[profile.role]) {
+        const item = node("li");
+        item.append(node("strong", title), node("span", "Coming Soon", "tag"));
+        $("#future").append(item);
+    }
+}
+
+for (const link of document.querySelectorAll("nav a")) {
+    if (link.pathname === location.pathname) link.setAttribute("aria-current", "page");
+}
+$("#retry").addEventListener("click", () => location.reload());
+$("#logout").addEventListener("click", async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    button.textContent = "Signing out…";
+    try {
+        await api("/api/v1/auth/logout", "POST");
+        location.replace("/login.html?signed-out");
+    } catch (error) {
+        button.disabled = false;
+        button.textContent = "Sign out";
+        message(error.message, true);
+    }
+});
+window.addEventListener("pageshow", event => {
+    if (event.persisted) location.reload();
+});
+
+async function init() {
+    try {
+        if (page === "dashboard") {
+            const summary = await api(ME + "/dashboard");
+            showAccount(summary.profile);
+            await dashboard(summary);
+        } else {
+            const profile = await api(ME);
+            showAccount(profile);
+            if (page === "profile") showProfile(profile);
+            else await verification(profile);
+        }
+        $("#view").hidden = false;
+    } catch (error) {
+        message(error.message, true);
+        $("#retry").hidden = false;
+    } finally {
+        $("#loading").hidden = true;
+    }
+}
+init();

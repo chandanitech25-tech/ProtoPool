@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0F172A">
+    <title>Welcome back · ProtoPool</title>
+    <link rel="icon" href="/favicon.svg">
+    <link rel="stylesheet" href="/css/workspace.css">
+</head>
+<body class="auth">
+    <a class="skip" href="#content">Skip to content</a>
+    <aside class="lab-cover">
+        <a class="brand" href="/" aria-label="ProtoPool home"><img src="/favicon.svg" width="40" height="40" alt="">ProtoPool</a>
+        <div class="lab-caption"><p class="kicker">Robotics &amp; innovation</p><h2>The shared<br>robotics lab.</h2>
+        <p>A resource sharing workspace for students, equipment owners and robotics clubs.</p></div>
+    </aside>
+    <main id="content" class="auth-main">
+        <div class="auth-nav">New to ProtoPool? <a href="/register.html">Create account</a></div>
+        <section class="auth-form"><p class="kicker">ProtoPool workspace</p><h1>Welcome back</h1>
+            <p class="intro">Sign in to your robotics workspace.</p><p class="notice" id="notice" role="status" aria-live="polite"></p>
+            <form id="login" method="post"><label class="field">Email address<input type="email" name="email" autocomplete="email" maxlength="160" required></label><div class="field"><label for="password">Password</label><div class="password">
+                    <input id="password" name="password" type="password" autocomplete="current-password" required>
+                    <button type="button" data-toggle="password" aria-label="Show password" aria-pressed="false">Show</button>
+                </div></div><button class="primary" type="submit">Sign in</button></form>
+        </section>
+    </main>
+    <script type="module" src="/js/auth.js"></script>
+</body></html>

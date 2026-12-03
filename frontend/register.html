@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0F172A">
+    <title>Create your account · ProtoPool</title>
+    <link rel="icon" href="/favicon.svg">
+    <link rel="stylesheet" href="/css/workspace.css">
+</head>
+<body class="auth">
+    <a class="skip" href="#content">Skip to content</a>
+    <aside class="lab-cover">
+        <a class="brand" href="/" aria-label="ProtoPool home"><img src="/favicon.svg" width="40" height="40" alt="">ProtoPool</a>
+        <div class="lab-caption"><p class="kicker">Robotics &amp; innovation</p><h2>The shared<br>robotics lab.</h2>
+        <p>A resource sharing workspace for students, equipment owners and robotics clubs.</p></div>
+    </aside>
+    <main id="content" class="auth-main">
+        <div class="auth-nav">Already a member? <a href="/login.html">Sign in</a></div>
+        <section class="auth-form"><p class="kicker">ProtoPool workspace</p><h1>Create your account</h1>
+            <p class="intro">Choose how you’ll use the robotics workspace.</p><p class="notice" id="notice" role="status" aria-live="polite"></p>
+            <form id="register" method="post"><fieldset><legend>Account role</legend><div class="role-options"><label class="role-card"><input type="radio" name="role" value="STUDENT" checked><span>Student</span></label><label class="role-card"><input type="radio" name="role" value="OWNER" ><span>Equipment owner</span></label><label class="role-card"><input type="radio" name="role" value="CLUB_ADMIN" ><span>Club admin</span></label></div></fieldset><label class="field">Full name<input type="text" name="fullName" autocomplete="name" minlength="2" maxlength="120" required></label><label class="field">Email address<input type="email" name="email" autocomplete="email" maxlength="160" required></label><div class="field"><label for="password">Password</label><div class="password">
+                    <input id="password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" aria-describedby="strength" required>
+                    <button type="button" data-toggle="password" aria-label="Show password" aria-pressed="false">Show</button>
+                </div></div><small id="strength" aria-live="polite">Use 8–72 characters.</small><div class="field"><label for="confirmPassword">Confirm password</label><div class="password">
+                    <input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required>
+                    <button type="button" data-toggle="confirmPassword" aria-label="Show confirm password" aria-pressed="false">Show</button>
+                </div></div><label class="check"><input type="checkbox" name="terms" required><span>I agree to provide accurate account details and respect equipment owners’ sharing terms.</span></label><button class="primary" type="submit">Create account</button></form>
+        </section>
+    </main>
+    <script type="module" src="/js/auth.js"></script>
+</body></html>
