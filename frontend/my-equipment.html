@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0F172A">
+    <title>My equipment · ProtoPool</title>
+    <link rel="icon" href="/favicon.svg">
+    <link rel="stylesheet" href="/css/workspace.css">
+    <link rel="stylesheet" href="/css/owner-equipment.css">
+</head>
+<body data-workspace="inventory">
+    <a class="skip" href="#main">Skip to inventory</a>
+    <header class="topbar"><div class="wide nav-row">
+        <a class="brand" href="/" aria-label="ProtoPool home"><img src="/favicon.svg" width="40" height="40" alt="">ProtoPool</a>
+        <nav aria-label="Workspace">
+            <a href="/marketplace.html">Browse equipment</a>
+            <a href="/wishlist.html">Wishlist</a>
+            <a href="/dashboard.html">Dashboard</a>
+            <a href="/my-equipment.html" aria-current="page">My equipment</a>
+            <a href="/profile.html">Profile</a>
+        </nav>
+    </div></header>
+    <main id="main" class="wide workspace">
+        <header class="inventory-heading"><div><p class="kicker">Equipment management</p><h1>My equipment</h1></div>
+            <a class="primary button-link" href="#new" id="add" hidden>Add equipment</a>
+        </header>
+        <p id="notice" class="notice" role="status" aria-live="polite"></p>
+        <p id="loading" role="status">Loading inventory…</p>
+        <button id="retry" type="button" class="secondary" hidden>Reload inventory</button>
+        <section id="restricted" class="panel" hidden>
+            <h2>Verified listing access</h2><p>Approved equipment owners and club administrators can publish listings.</p>
+            <a class="action" id="verification" hidden href="/verification.html">Manage verification</a>
+            <a class="action" href="/marketplace.html">Browse equipment</a>
+        </section>
+        <section id="inventory" hidden aria-label="Inventory">
+            <dl id="totals">
+                <div><dt>Active listings</dt><dd id="active"></dd></div>
+                <div><dt>Inactive listings</dt><dd id="inactive"></dd></div>
+                <div><dt>Total units</dt><dd id="units"></dd></div>
+            </dl>
+            <div class="panel"><div class="section-head"><h2>Your listings</h2>
+                <label class="field">Listing status<select id="status-filter"><option value="">All statuses</option><option>Active</option><option>Inactive</option></select></label>
+            </div><div id="list"></div></div>
+        </section>
+        <section class="panel editor" id="editor" hidden>
+            <div class="section-head"><h2 id="edit-title" tabindex="-1"></h2><a href="#inventory">Back to inventory</a></div>
+            <form id="equipment-form" method="post">
+                <fieldset><legend>Equipment details</legend><div class="fields">
+                    <label class="field full">Equipment name<input name="name" required maxlength="160"></label>
+                    <label class="field">Category<select name="categoryId" required><option value="">Choose a category</option></select></label>
+                    <label class="field">Condition<select name="condition" required><option value="NEW">New</option><option value="GOOD" selected>Good</option><option value="FAIR">Fair</option></select></label>
+                    <label class="field">Brand (optional)<input name="brand" maxlength="100"></label>
+                    <label class="field">Model (optional)<input name="model" maxlength="100"></label>
+                    <label class="field full">Description<textarea name="description" rows="4" maxlength="3000" required></textarea></label>
+                    <div class="full specifications"><h3>Technical specifications</h3>
+                        <div id="spec-list"></div><button type="button" class="quiet" id="add-spec">Add specification</button>
+                    </div>
+                </div></fieldset>
+                <fieldset><legend>Pickup and pricing</legend><div class="fields">
+                    <label class="field full">Pickup location or institution<input name="location" maxlength="160" required></label>
+                    <label class="field">Quantity<input name="quantity" type="number" min="1" step="1" value="1" required></label>
+                    <label class="field">Daily rate (₹)<input name="dailyRate" type="number" min="0" step="0.01" required></label>
+                    <label class="field">Refundable deposit (₹, optional)<input name="deposit" type="number" min="0" step="0.01"></label>
+                    <label class="field">Replacement cost (₹, optional)<input name="replacementCost" type="number" min="0" step="0.01"></label>
+                </div></fieldset>
+                <fieldset><legend>Listing photo</legend>
+                    <label class="field">Photo (optional)<input type="file" name="file" accept="image/jpeg,image/png" aria-describedby="image-hint"></label>
+                    <small id="image-hint">Choose a JPEG or PNG up to 4 MiB. A new upload replaces the current photo.</small>
+                </fieldset>
+                <div class="actions"><button class="primary" type="submit" id="save">Publish listing</button><a class="secondary button-link" href="#inventory">Cancel</a></div>
+            </form>
+        </section>
+    </main>
+    <script type="module" src="/js/owner-equipment.js"></script>
+</body></html>

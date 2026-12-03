@@ -75,6 +75,7 @@ public class SecurityConfig {
                                 "/profile.html",
                                 "/verification.html",
                                 "/dashboard.html",
+                                "/marketplace.html", "/equipment.html", "/my-equipment.html", "/wishlist.html",
                                 "/css/**",
                                 "/js/**",
                                 "/assets/**",
@@ -82,11 +83,14 @@ public class SecurityConfig {
                                 "/api/v1/health/**",
                                 "/actuator/health",
                                 "/api/v1/auth/csrf",
+                                "/api/v1/auth/session",
                                 "/api/v1/auth/register",
                                 "/api/v1/auth/login",
                                 "/api/v1/auth/logout"
                         ).permitAll()
-                        .requestMatchers("/api/v1/admin/**").hasRole("PLATFORM_ADMIN")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/equipment", "/api/v1/equipment/**", "/api/v1/categories").permitAll()
+                        .requestMatchers("/api/v1/owner/**").hasAnyRole("OWNER", "CLUB_ADMIN")
+                        .requestMatchers("/diagnostics.html", "/api/v1/admin/**").hasRole("PLATFORM_ADMIN")
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)

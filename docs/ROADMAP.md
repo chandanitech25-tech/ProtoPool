@@ -5,29 +5,28 @@
 - Establish project-level Java 25 + Maven Wrapper compatibility.
 - Initialize Spring Boot 3.5 modular monolith (`common`, `config`, `health`).
 - Configure MySQL connection via environment variables + optional `dev` fallback profile.
-- Build responsive HTML5/CSS3/Vanilla JS landing & live diagnostics console.
-- Implement `/api/v1/health` and `/api/v1/health/ping` and verify frontend-to-backend integration.
-- Write foundational JUnit 5 & MockMvc tests and full architectural documentation.
+- Build `/api/v1/health` and `/api/v1/health/ping` and foundational JUnit 5 + Mockito tests.
 
-## Phase 2: Identity, Verification & Security
-- Implement `users` entity, repository, and DTOs.
-- Build registration & login endpoints with BCrypt hashing and JJWT bearer token issuance/validation.
+## Phase 2: Identity, Verification, MySQL & Dashboards (Completed)
+- Provision dedicated MySQL `protopool` database and least-privilege `protopool_app` user (`database/setup_mysql.py`).
+- Implement `users` and `verification_requests` entities, repositories, services, and REST controllers.
+- Implement BCrypt hashing, `HttpOnly` JWT cookies, Cookie-to-Header CSRF, brute-force login throttling, and `AdminBootstrapRunner`.
 - Implement RBAC for `STUDENT`, `OWNER`, `CLUB_ADMIN`, and `PLATFORM_ADMIN`.
-- Add owner/college verification workflow and admin approval endpoints.
-- Build clean Sign In / Register / Profile UI views.
+- Build login, registration, profile, verification status, admin diagnostics, and role-based dashboards + Playwright & MySQL restart tests.
 
-## Phase 3: Marketplace, Inventory & Search
-- Implement `equipment_items` and `condition_logs` modules.
-- Build owner/club CRUD inventory management with unique SKU & QR token generation.
-- Implement multi-criteria search & filtering (category, daily rate, campus location, availability, condition).
-- Build interactive Marketplace catalog and Inventory Manager UI pages.
+## Phase 3: Equipment Marketplace, Owner Inventory & Wishlist (Completed)
+- Run additive `V003__equipment_marketplace.sql` migration (`equipment_categories`, `equipment_listings`, `equipment_specifications`, `equipment_wishlist`) + 12 seeded categories.
+- Implement public search/filtering/sorting/pagination (`GET /api/v1/equipment`), details, categories, and wishlist CRUD.
+- Implement verified owner/club inventory management (`/api/v1/owner/equipment/**`) with `@Version` optimistic locking, cross-owner isolation, and sanitized image upload (`LocalListingImages`).
+- Build customer-facing homepage (`index.html`), `marketplace.html`, `equipment.html`, `my-equipment.html`, `wishlist.html`, optimized `.webp` sample/fallback assets, and opt-in `DemoEquipmentSeeder`.
+- Verify all 25+ Java tests, 7 Playwright Chrome tests, MySQL restart-persistence test, and Python tests.
 
-## Phase 4: Booking Engine, Concurrency & QR Tracking
+## Phase 4: Booking Engine, Concurrency & QR Tracking (Next)
 - Build availability calendar API using interval-overlap detection.
 - Implement concurrency-safe reservation service (transactional row locking + optimistic version checks).
 - Add FIFO / priority waiting-list queue with automatic promotion notifications on cancellation.
 - Implement QR-based issue & return verification with mandatory condition inspection logging.
-- Add concurrent booking stress tests (multi-threaded JUnit tests proving zero double-bookings).
+- Add multi-threaded concurrent booking stress tests proving zero double-bookings.
 
 ## Phase 5: Intelligent Engineering Suite (DSA & COA)
 - Add `equipment_specs` COA metadata (voltage, current, buses, architecture).
@@ -36,6 +35,6 @@
 - Build **Alternative Component Recommender** (graph/attribute similarity ranking).
 
 ## Phase 6: Dashboards, Analytics & Forecasting
-- Build dedicated Student, Owner, and Admin dashboards.
+- Build dedicated Student, Owner, and Admin analytics views.
 - Implement startup KPIs: utilization rate, idle-asset recovery, revenue, and damage incidence.
-- Integrate `analytics/` Python forecasting pipeline (Prophet / scikit-learn / statsmodels) once sufficient booking history exists.
+- Integrate `analytics/` Python forecasting pipeline once sufficient booking history exists.

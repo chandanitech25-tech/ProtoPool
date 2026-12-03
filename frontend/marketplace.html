@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0F172A">
+    <title>Equipment marketplace · ProtoPool</title>
+    <link rel="icon" href="/favicon.svg">
+    <link rel="stylesheet" href="/css/workspace.css">
+    <link rel="stylesheet" href="/css/catalog.css">
+</head>
+<body data-catalog="marketplace">
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar"><div class="wide nav-row">
+    <a class="brand" href="/" aria-label="ProtoPool home"><img src="/favicon.svg" alt="" width="40" height="40">ProtoPool</a>
+    <nav aria-label="Marketplace navigation"><a href="/marketplace.html" aria-current="page">Marketplace</a><a href="/wishlist.html">Wishlist</a><a href="/dashboard.html">Workspace</a></nav>
+</div></header>
+<main id="content"><header class="catalog-intro">
+    <div class="wide catalog-intro-inner">
+        <div><a class="crumb" href="/">ProtoPool</a><h1>Equipment marketplace</h1>
+            <p>Find robotics equipment by category, pickup location and daily rate.</p></div>
+    </div>
+</header>
+<div class="wide catalog-layout">
+    <aside class="filter-panel" aria-label="Filter equipment">
+        <details open id="filter-drawer">
+            <summary>Search &amp; filters</summary>
+            <form id="filters" method="get">
+                <label class="field">Search equipment<input type="search" name="q" placeholder="Try Arduino or sensor" maxlength="120"></label>
+                <label class="field">Category<select name="categoryId"><option value="">All categories</option></select></label>
+                <p class="field-note" id="category-error" hidden></p>
+                <label class="field">Pickup location<input name="location" maxlength="160" placeholder="Campus or city"></label>
+                <label class="field">Condition<select name="condition"><option value="">Any condition</option><option value="NEW">New</option><option value="GOOD">Good</option><option value="FAIR">Fair</option></select></label>
+                <fieldset><legend>Daily rate (₹)</legend><div class="price-range">
+                    <label>Minimum<input name="minPrice" type="number" min="0" step=".01" placeholder="0"></label>
+                    <label>Maximum<input name="maxPrice" type="number" min="0" step=".01" placeholder="Any"></label>
+                </div></fieldset>
+                <button type="submit" class="primary">Apply filters</button>
+                <a class="reset" href="/marketplace.html">Clear filters</a>
+            </form>
+        </details>
+    </aside>
+    <section class="catalog-results" aria-label="Equipment results">
+        <div class="result-bar">
+            <h2 id="result-count" aria-live="polite">Equipment listings</h2>
+            <label class="sort-label">Sort by <select id="sort"><option value="newest">Newest listings</option><option value="priceAsc">Price: low to high</option><option value="priceDesc">Price: high to low</option></select></label>
+        </div>
+        <div id="results" class="card-grid" aria-busy="true"></div>
+        <nav class="pages" id="pages" aria-label="Results pages" hidden>
+            <button class="secondary" type="button" id="previous">Previous</button>
+            <span id="page-number"></span><button class="secondary" type="button" id="next">Next</button>
+        </nav>
+    </section>
+</div></main>
+<footer class="catalog-footer"><div class="wide"><a class="brand" href="/">ProtoPool</a><p>Robotics &amp; innovation resource sharing</p></div></footer>
+<script type="module" src="/js/catalog.js"></script>
+</body>
+</html>

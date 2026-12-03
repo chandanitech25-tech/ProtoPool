@@ -202,11 +202,11 @@ public class UserService {
         };
 
         String guidance = switch (user.getRole()) {
-            case STUDENT -> "Your student account is active. Profile management is ready now; marketplace borrowing arrives in Phase 3.";
+            case STUDENT -> "Explore the equipment marketplace and save hardware for your next project.";
             case OWNER, CLUB_ADMIN -> switch (user.getVerificationStatus()) {
                 case PENDING -> "Administrative verification is pending. Submit or review your verification details to unlock inventory publishing.";
                 case REJECTED -> "Your verification request was rejected. Review admin remarks and submit an updated verification request.";
-                case VERIFIED -> "Your account is verified. Privileged owner/club workspace checks are unlocked for Phase 3 inventory.";
+                case VERIFIED -> "Your account is verified. You can publish and manage your equipment.";
             };
             case PLATFORM_ADMIN -> "You have administrative authority to inspect pending owner and club verification queues.";
         };
@@ -215,13 +215,13 @@ public class UserService {
             case STUDENT -> List.of(
                     "Manage personal profile & academic affiliation",
                     "View account trust score & session security status",
-                    "Phase 3+: Browse equipment, check COA compatibility & book kits"
+                    "Browse equipment and manage your wishlist"
             );
             case OWNER, CLUB_ADMIN -> unlocked
                     ? List.of(
                             "Privileged hardware custodian access UNLOCKED",
                             "Manage organization profile & verified badge",
-                            "Phase 3+: Publish equipment listings & QR inventory tags"
+                            "Publish and manage your equipment listings"
                     )
                     : List.of(
                             "Manage profile details",

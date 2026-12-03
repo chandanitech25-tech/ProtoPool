@@ -13,6 +13,8 @@
     <header class="topbar"><div class="wide nav-row"><a class="brand" href="/" aria-label="ProtoPool home"><img src="/favicon.svg" width="40" height="40" alt="">ProtoPool</a>
         <nav aria-label="Workspace">
             <a href="/dashboard.html">Overview</a>
+            <a href="/marketplace.html">Browse equipment</a>
+            <a href="/wishlist.html">Wishlist</a>
             <a href="/verification.html" id="verification-link" hidden>Verification</a>
             <a href="/profile.html">Profile</a>
             <button type="button" class="quiet" id="logout" hidden>Sign out</button>
@@ -25,7 +27,11 @@
         <div id="loading" role="status">Loading your workspace…</div>
         <button type="button" id="retry" class="secondary" hidden>Retry loading</button>
         <div id="view" hidden><div class="overview-banner"><div><p class="kicker">Your workspace</p><h2 id="welcome"></h2><p id="dashboard-guidance"></p></div></div>
- <div class="columns"><div class="stack"><section class="panel" id="tools"><h2>Workspace tools</h2><ul id="future"></ul></section>
+ <div class="columns"><div class="stack"><section class="panel" id="owner-inventory" hidden>
+     <h2>My equipment</h2><p id="inventory-summary" role="status">Loading inventory…</p>
+     <a class="action" href="/my-equipment.html">Manage listings</a>
+     <a class="action" href="/my-equipment.html#new">Add equipment</a>
+ </section><section class="panel" id="tools"><h2>Workspace tools</h2><ul id="future"></ul></section>
  <section class="panel" id="review" hidden><div class="section-head"><h2>Verification queue</h2>
  <label class="field">Filter by status<select id="filter"><option value="PENDING">Pending</option><option value="VERIFIED">Approved</option><option value="REJECTED">Rejected</option><option value="">All requests</option></select></label></div>
  <p id="queue-notice" role="status"></p><div id="queue"></div><button id="refresh-queue" class="secondary" type="button">Refresh queue</button></section></div>

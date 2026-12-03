@@ -6,9 +6,9 @@ const page = document.body.dataset.workspace;
 const roles = {STUDENT: "Student", OWNER: "Equipment owner", CLUB_ADMIN: "Club admin", PLATFORM_ADMIN: "Platform admin"};
 const statuses = {PENDING: "Pending", VERIFIED: "Approved", REJECTED: "Rejected"};
 const tools = {
-    STUDENT: ["Equipment marketplace", "My bookings", "Smart Project Builder"],
-    OWNER: ["Equipment management", "Rental analytics"],
-    CLUB_ADMIN: ["Laboratory inventory", "Resource bookings"]
+    STUDENT: ["My bookings", "Smart Project Builder"],
+    OWNER: ["Rental analytics"],
+    CLUB_ADMIN: ["Resource bookings"]
 };
 const isApplicant = role => role === "OWNER" || role === "CLUB_ADMIN";
 const node = (tag, text, className) => {
@@ -162,6 +162,18 @@ async function dashboard(data) {
         $("#refresh-queue").addEventListener("click", () => loadQueue());
         await loadQueue();
         return;
+    }
+    if (isApplicant(profile.role) && data.privilegedFeaturesEnabled) {
+        $("#owner-inventory").hidden = false;
+        try {
+            const listings = await api("/api/v1/owner/equipment");
+            const active = listings.filter(item => item.status === "ACTIVE").length;
+            const quantity = listings.reduce((sum, item) => sum + item.quantity, 0);
+            $("#inventory-summary").textContent = active + " active · " + (listings.length - active)
+                + " inactive · " + quantity + " total units";
+        } catch (error) {
+            $("#inventory-summary").textContent = error.message;
+        }
     }
     for (const title of tools[profile.role]) {
         const item = node("li");

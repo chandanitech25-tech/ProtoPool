@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0F172A">
+    <title>Equipment details · ProtoPool</title>
+    <link rel="icon" href="/favicon.svg">
+    <link rel="stylesheet" href="/css/workspace.css">
+    <link rel="stylesheet" href="/css/catalog.css">
+</head>
+<body data-catalog="equipment">
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar"><div class="wide nav-row">
+    <a class="brand" href="/" aria-label="ProtoPool home"><img src="/favicon.svg" alt="" width="40" height="40">ProtoPool</a>
+    <nav aria-label="Marketplace navigation"><a href="/marketplace.html">Marketplace</a><a href="/wishlist.html">Wishlist</a><a href="/dashboard.html">Workspace</a></nav>
+</div></header>
+<main id="content"><div class="wide detail-wrap">
+    <a class="crumb" href="/marketplace.html">Back to marketplace</a>
+    <div id="detail-loading" class="detail-pending" role="status">Loading equipment…</div>
+    <article id="detail" hidden>
+        <header class="detail-heading"><p id="category-label" class="kicker"></p><h1 id="equipment-name"></h1><p id="model-line" class="metadata"></p></header>
+        <div class="detail-layout">
+            <div class="detail-photo" id="detail-photo"></div>
+            <section class="listing-facts">
+                <p class="kicker">Rental terms</p><h2 id="price"></h2>
+                <dl id="facts"></dl>
+                <p id="inventory-note">Listed quantity is the owner’s inventory. Date-specific availability is not offered yet.</p>
+                <div class="upcoming-callout" aria-label="Upcoming rental booking">
+                    <strong>Rental booking · Coming soon</strong>
+                    <p>Online reservation calendars and QR issue/return will open in the next release. Save this item to your wishlist to keep track of it.</p>
+                </div>
+                <div class="save-row"><button class="primary" id="save-item" type="button" disabled>Save to wishlist</button><a id="auth-link" href="/login.html" hidden>Sign in</a></div>
+                <p id="saving-message" role="status"></p>
+            </section>
+        </div>
+        <div class="detail-info">
+            <section><h2>About this equipment</h2><p id="description"></p></section>
+            <section><h2>Technical specifications</h2><dl id="specs"></dl></section>
+        </div>
+    </article>
+    <section class="related" id="related-section" hidden><div class="result-bar"><h2>Related equipment</h2><a id="category-browse" href="/marketplace.html">Browse category</a></div><div id="related" class="card-grid"></div></section>
+</div></main>
+<footer class="catalog-footer"><div class="wide"><a class="brand" href="/">ProtoPool</a><p>Robotics &amp; innovation resource sharing</p></div></footer>
+<script type="module" src="/js/catalog.js"></script>
+</body>
+</html>

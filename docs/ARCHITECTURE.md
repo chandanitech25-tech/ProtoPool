@@ -2,52 +2,55 @@
 
 ## 1. Architectural Style: Modular Monolith
 
-ProtoPool adopts a **Modular Monolith** built on Spring Boot 3.5 (Java 25 LTS) paired with a clean, framework-free **HTML5 / CSS3 / Vanilla ES-Module JavaScript** frontend and **MySQL**.
+ProtoPool adopts a **Modular Monolith** built on Spring Boot 3.5 (Java 25 LTS) paired with a framework-free **HTML5 / CSS3 / Vanilla ES-Module JavaScript** frontend and **MySQL 8+**.
 
 Why a Modular Monolith?
-- **Startup velocity:** Single deployable unit, zero distributed-systems tax in early validation.
-- **Clean boundaries:** Strict domain package isolation (`auth`, `equipment`, `booking`, `planner`, `analytics`) so high-traffic domains (such as demand forecasting or booking) can be extracted later if scale demands.
-- **Strong CS fundamentals:** Allows direct demonstration of OS concurrency primitives, DSA optimization engines, and COA hardware rules inside clean Java services.
+- **Startup velocity:** Single deployable JAR, zero distributed-systems tax in early validation.
+- **Clean boundaries:** Strict domain package isolation (`auth`, `user`, `equipment`, and upcoming `booking`, `planner`, `analytics`) so high-traffic domains can evolve cleanly.
+- **Strong CS fundamentals:** Demonstrates layered OOP, Spring Security filter chains, optimistic & pessimistic concurrency control, normalized SQL relations, and clean REST contracts.
 
 ```mermaid
 flowchart TB
     Client["HTML5 / CSS3 / Vanilla JS Frontend (ES Modules)"]
-    Security["Spring Security Stateless Filter Chain & CORS"]
+    Security["Spring Security: HttpOnly JWT Filter + Cookie-to-Header CSRF + RBAC"]
     Controllers["Spring MVC REST Controllers (/api/v1/*)"]
 
     subgraph Monolith["ProtoPool Modular Monolith (Spring Boot)"]
-        Common["common (ApiResponse, Exceptions)"]
-        Health["health (Phase 1 Diagnostics)"]
-        Auth["auth [Phase 2]"]
-        Equipment["equipment [Phase 3]"]
-        Booking["booking [Phase 4 - Concurrency & QR]"]
-        Planner["planner [Phase 5 - DSA & COA Engine]"]
-        Analytics["analytics [Phase 6 - BI]"]
+        Common["common (ApiResponse, Domain Exceptions, GlobalExceptionHandler)"]
+        Health["health (Public /health & Admin /admin/diagnostics)"]
+        Auth["auth (Register/Login, BCrypt, JWT, LoginAttemptService, AdminBootstrapRunner)"]
+        User["user (Profiles, VerificationRequests, Admin Vetting)"]
+        Equipment["equipment (Categories, JPA Specifications Browse, Owner CRUD, LocalListingImages, Wishlist, Opt-in DemoEquipmentSeeder)"]
+        Future["Phases 4-6: booking (Concurrency/QR) · planner (DSA/COA) · analytics"]
     end
 
-    DB[("MySQL 8+ (InnoDB)")]
-    PyForecast["analytics/ Python Forecasting (Phase 6+)"]
-    HwBridge["hardware/ C/C++ Optional Bridge (Future)"]
+    DB[("MySQL 8+ (InnoDB, utf8mb4)")]
+    Images[("Local Sanitized JPEG Store (~/.protopool/equipment-images)")]
 
-    Client -->|REST JSON| Security --> Controllers --> Monolith
+    Client -->|REST JSON + Cookies| Security --> Controllers --> Monolith
     Monolith -->|Spring Data JPA / Hibernate| DB
-    Analytics -.->|Read-only SQL / CSV Export| PyForecast
-    Equipment -.->|Optional Serial/MQTT Telemetry| HwBridge
+    Equipment -->|Validated Re-encoded JPEGs| Images
 ```
 
-## 2. Core Technical Pillars
+## 2. Implemented Security & Concurrency Controls (Phases 1–3)
 
-### A. OS Concurrency & Booking Integrity (Phase 4)
-- **Problem:** Two students click "Book" on the last Raspberry Pi 5 for the same dates simultaneously.
-- **Solution:** Transactional service boundary (`@Transactional`) combining interval overlap queries (`start_a <= end_b AND end_a >= start_b`) with JPA `PESSIMISTIC_WRITE` row locks on the target `equipment_items` record, plus `@Version` optimistic locking on bookings.
+1. **Authentication & Session Transport:**
+   - Passwords hashed with `BCryptPasswordEncoder`.
+   - Short-lived HMAC-SHA256 JWT tokens stored inside `HttpOnly`, `SameSite=Lax` cookies (`protopool_access_token`).
+   - Cookie-to-header CSRF protection (`CookieCsrfTokenRepository.withHttpOnlyFalse()` + `SpaCsrfTokenRequestHandler`) for browser mutations; explicit `Authorization: Bearer` headers remain supported for API/integration callers.
+   - `LoginAttemptService` throttles repeated failed login attempts (`429 Too Many Requests`).
+   - Public registration strictly blocks `PLATFORM_ADMIN` (`403 Forbidden`).
 
-### B. COA-Based Hardware Compatibility Engine (Phase 5)
-- Models electrical and computer-architecture constraints per component:
-  - **Logic Voltage Level:** e.g., 3.3V (ESP32, STM32, Raspberry Pi) vs 5V (Arduino Uno) — flags level-shifter requirements.
-  - **Current Budget:** Sums component draw ($I_{total}$) against microcontroller GPIO / regulator limits.
-  - **Bus Interface Matching:** Verifies I2C address collisions, SPI chip-select availability, UART ports, and PWM channels.
+2. **Owner Authorization & Cross-Owner Isolation:**
+   - `/api/v1/owner/**` is guarded at three layers: Spring Security route matcher (`hasAnyRole('OWNER','CLUB_ADMIN')`), `@PreAuthorize` method security, and `EquipmentService.publisher(...)` checking `AccountStatus.ACTIVE` + `VerificationStatus.VERIFIED`.
+   - `Listings.forOwnerUpdate(id, ownerId)` uses `LockModeType.PESSIMISTIC_WRITE` scoped by `owner.id` alongside `@Version` optimistic locking (`409 Conflict` on stale edits, `404 Not Found` if another owner probes an ID).
 
-### C. DSA-Driven Smart Project Builder & Budget Optimizer (Phase 5)
-- **Interval Scheduling / Sweep-Line:** Computes peak availability windows across multi-component kits.
-- **0/1 Knapsack / Branch-and-Bound Variant:** Selects optimal rentable component combinations under a student's budget constraint while satisfying mandatory functional roles.
-- **Graph / Similarity Scoring:** Recommends compatible lower-cost or in-stock alternative components when a primary part is unavailable.
+3. **Safe Image Upload Pipeline:**
+   - `LocalListingImages` inspects actual image decoders via `ImageIO` (accepts JPEG/PNG up to 4 MiB and 12 MP), redraws onto a fresh RGB buffer (stripping metadata/payloads), saves as UUID `.jpg`, and uses Spring `TransactionSynchronization` to delete orphaned files on commit or rollback.
+
+## 3. Upcoming Technical Pillars (Phases 4–6)
+
+- **OS Concurrency & Booking Integrity (Phase 4):** Interval overlap queries + `PESSIMISTIC_WRITE` row locks + QR issue/return verification.
+- **COA Hardware Compatibility Engine (Phase 5):** Logic voltage, current budget, and bus interface matching (I2C/SPI/UART/PWM).
+- **DSA Smart Project Builder & Budget Optimizer (Phase 5):** Knapsack/constraint optimization and compatible component recommendations.
+- **Python Demand Forecasting (Phase 6):** Offline time-series forecasting in `analytics/` once sufficient rental history exists.

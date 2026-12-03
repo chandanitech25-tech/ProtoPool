@@ -16,7 +16,7 @@ import java.util.Map;
  * REST endpoints for verifying backend availability and frontend-to-backend integration.
  */
 @RestController
-@RequestMapping("/api/v1/health")
+@RequestMapping("/api/v1")
 public class HealthController {
 
     private final HealthService healthService;
@@ -25,7 +25,15 @@ public class HealthController {
         this.healthService = healthService;
     }
 
-    @GetMapping
+    @GetMapping("/health")
+    public ResponseEntity<ApiResponse<Map<String,Object>>> publicHealth() {
+        var health = healthService.checkHealth();
+        return ResponseEntity.status("UP".equals(health.status()) ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE)
+                .body(ApiResponse.ok("Service status", Map.of("application",health.application(), "status",health.status(),
+                        "database",Map.of("connected",health.database().connected()))));
+    }
+
+    @GetMapping("/admin/diagnostics")
     public ResponseEntity<ApiResponse<HealthStatusResponse>> getHealth() {
         HealthStatusResponse health = healthService.checkHealth();
         boolean healthy = "UP".equals(health.status());
@@ -38,7 +46,7 @@ public class HealthController {
                 ));
     }
 
-    @GetMapping("/ping")
+    @GetMapping("/health/ping")
     public ResponseEntity<ApiResponse<Map<String, Object>>> ping() {
         return ResponseEntity.ok(
                 ApiResponse.ok(

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>Platform diagnostics · ProtoPool</title>
+    <link rel="icon" href="/favicon.svg">
+    <link rel="stylesheet" href="/css/workspace.css">
+</head>
+<body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="topbar"><div class="wide nav-row">
+        <a class="brand" href="/"><img src="/favicon.svg" alt="" width="40" height="40">ProtoPool</a>
+        <nav aria-label="Workspace navigation"><a href="/dashboard.html">Workspace</a><a href="/marketplace.html">Marketplace</a></nav>
+    </div></header>
+    <main class="wide workspace" id="content">
+        <p class="kicker">Platform administrator</p><h1>Backend health console</h1>
+        <p class="intro">Inspect application and database health.</p>
+        <p class="notice" role="status" id="diagnostic-message">Checking access…</p>
+        <section class="panel" id="diagnostic-result" hidden><h2>System status</h2><dl id="diagnostic-fields"></dl></section>
+        <button id="refresh" type="button" class="secondary">Refresh diagnostics</button>
+    </main>
+    <script type="module" src="/js/diagnostics.js"></script>
+</body>
+</html>

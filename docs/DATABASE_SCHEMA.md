@@ -1,6 +1,9 @@
 # ProtoPool database guide
 
-Phase 2 mein do tables active hain. `users` account ka current state rakhti hai. `verification_requests` har application aur uska review decision rakhti hai. Isliye club ki rejected application aur uski resubmission dono history mein milti hain. [Active SQL](../database/schema.sql) · [Future modules ka alag blueprint](../database/future-schema.sql)
+Phase 2 aur Phase 3 mein chheh (6) tables active hain:
+- **Phase 2 baseline ([schema.sql](../database/schema.sql)):** `users` aur `verification_requests`.
+- **Phase 3 marketplace migration ([V003__equipment_marketplace.sql](../database/migrations/V003__equipment_marketplace.sql)):** `equipment_categories`, `equipment_listings`, `equipment_specifications`, aur `equipment_wishlist`.
+- **Future blueprint:** [future-schema.sql](../database/future-schema.sql) Phases 4–6 ke liye hai.
 
 ## Local MySQL setup
 
@@ -87,7 +90,21 @@ erDiagram
     USERS ||--o{ VERIFICATION_REQUESTS : submits
     USERS o|--o{ VERIFICATION_REQUESTS : reviews
     USERS o|--o{ USERS : verifies
+    USERS ||--o{ EQUIPMENT_LISTINGS : owns
+    EQUIPMENT_CATEGORIES ||--o{ EQUIPMENT_LISTINGS : classifies
+    EQUIPMENT_LISTINGS ||--o{ EQUIPMENT_SPECIFICATIONS : describes
+    USERS ||--o{ EQUIPMENT_WISHLIST : saves
+    EQUIPMENT_LISTINGS ||--o{ EQUIPMENT_WISHLIST : bookmarked_in
 ```
+
+### Phase 3 Marketplace Tables (`V003__equipment_marketplace.sql`)
+
+| Table | Constraints & Indexes |
+|---|---|
+| `equipment_categories` | `PRIMARY KEY (id)`, `UNIQUE (name)` — 12 seeded robotics/prototyping categories (`INSERT ... WHERE NOT EXISTS`, no nested `SOURCE`). |
+| `equipment_listings` | `FK (owner_id -> users.id)`, `FK (category_id -> equipment_categories.id)`, `CHECK` constraints (`quantity > 0`, `daily_rate >= 0`, `deposit >= 0`, `replacement_cost >= 0`, `condition_grade`, `status`), optimistic `version`, and indexes (`idx_listing_latest`, `idx_listing_price`, `idx_listing_category`, `idx_listing_owner`). |
+| `equipment_specifications` | Composite `PRIMARY KEY (equipment_id, spec_key)`, `FK (equipment_id -> equipment_listings.id)` — normalized key-value specs. |
+| `equipment_wishlist` | `PRIMARY KEY (id)`, `UNIQUE (user_id, equipment_id)`, `FK (user_id -> users.id)`, `FK (equipment_id -> equipment_listings.id)` — prevents duplicate wishlist rows. |
 
 Browser form → authenticated controller → service transaction → Spring Data repository → Hibernate → JDBC connection → MySQL/InnoDB. Approval mein request ka decision aur applicant ka verification status ek transaction mein save hote hain. Browser ko public response DTO milta hai.
 

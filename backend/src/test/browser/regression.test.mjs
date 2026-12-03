@@ -42,7 +42,8 @@ async function startServer(lifecycle, lifetimeMs = 3600000) {
         });
     });
     const {data} = await (await fetch(origin + "/api/v1/health")).json();
-    assert.equal(data.database.engine, "H2");
+    assert.equal(data.status, "UP");
+    assert.equal(data.database.connected, true);
     return origin;
 }
 
@@ -174,4 +175,190 @@ test("short-lived session expires and prompts a fresh login", async t => {
     await page.reload();
     await page.waitForURL("**/login.html?session=expired");
     assert.equal((await page.request.get("/api/v1/users/me")).status(), 401);
+});
+
+test("verified owner manages inventory and student saves equipment to a private wishlist", async t => {
+    const owner = await tab(t);
+    const admin = await tab(t);
+    const student = await tab(t);
+
+    await register(owner, "OWNER", "inventory-owner@example.test");
+    await hasText(owner, "#title", "Equipment owner dashboard");
+    await owner.goto("/my-equipment.html");
+    await hasText(owner, "#restricted", "Verified listing access");
+    await apply(owner, "Inventory Lab");
+    await login(admin, adminEmail);
+    await admin.locator("#queue article").filter({hasText: "Inventory Lab"})
+        .getByRole("button", {name: "Approve request"}).click();
+    await hasText(admin, "#queue-notice", "Request approved");
+
+    await owner.goto("/dashboard.html");
+    await owner.getByRole("link", {name: "Add equipment"}).click();
+    await owner.getByLabel("Equipment name").fill("Regression Circuit Meter");
+    await owner.locator('select[name="categoryId"]').selectOption({index: 1});
+    await owner.getByLabel("Description", {exact: true}).fill("Handheld meter with test leads and carrying case.");
+    await owner.getByRole("button", {name: "Add specification"}).click();
+    await owner.getByLabel("Specification name", {exact: true}).fill("Voltage range");
+    await owner.getByLabel("Value", {exact: true}).fill("0 to 24 V");
+    await owner.getByLabel("Pickup location or institution").fill("Inventory Lab");
+    await owner.getByLabel("Quantity", {exact: true}).fill("3");
+    await owner.getByLabel("Daily rate").fill("125.50");
+    const png = await owner.evaluate(() => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 120;
+        canvas.height = 100;
+        const context = canvas.getContext("2d");
+        context.fillStyle = "#10b981";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL("image/png").split(",")[1];
+    });
+    await owner.getByLabel("Photo (optional)").setInputFiles({
+        name: "fixture.png", mimeType: "image/png", buffer: Buffer.from(png, "base64")
+    });
+    await owner.getByRole("button", {name: "Publish listing"}).click();
+    const row = owner.locator("#list article").filter({hasText: "Regression Circuit Meter"});
+    await row.waitFor();
+    assert.equal(await row.locator("img").count(), 1);
+    await row.getByRole("link", {name: "Edit"}).click();
+    await owner.getByLabel("Quantity", {exact: true}).fill("4");
+    await owner.getByRole("button", {name: "Save changes"}).click();
+    await hasText(owner, "#units", "4");
+    await row.getByRole("button", {name: "Deactivate", exact: true}).click();
+    await hasText(owner, "#inactive", "1");
+    await row.getByRole("button", {name: "Activate", exact: true}).click();
+    await hasText(owner, "#active", "1");
+
+    await register(student, "STUDENT", "inventory-student@example.test");
+    await hasText(student, "#title", "Student dashboard");
+    await student.goto("/marketplace.html?q=Regression+Circuit+Meter");
+    const product = student.locator("#results .equipment-card").filter({hasText: "Regression Circuit Meter"});
+    await product.locator("a").first().click();
+    await hasText(student, "#equipment-name", "Regression Circuit Meter");
+    await student.getByRole("button", {name: "Save to wishlist", exact: true}).click();
+    await student.getByRole("button", {name: "Remove from wishlist", exact: true}).waitFor();
+    await student.goto("/wishlist.html");
+    const saved = student.locator("#wishlist-items .equipment-card").filter({hasText: "Regression Circuit Meter"});
+    await saved.getByRole("button", {name: "Remove", exact: true}).click();
+    await saved.waitFor({state: "detached"});
+    await student.reload();
+    assert.deepEqual((await (await student.request.get("/api/v1/wishlist")).json()).data, []);
+});
+
+test("homepage, sample assets, search filters, wishlist redirect, security and responsive layouts", async t => {
+    const anon = await tab(t);
+    const consoleErrors = [];
+    const failedAssets = [];
+    anon.on("console", msg => {
+        if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+    anon.on("pageerror", err => consoleErrors.push(err.message));
+    anon.on("response", res => {
+        if (res.status() >= 400) {
+            failedAssets.push(`${res.status()} ${res.url()}`);
+        }
+    });
+
+    // Verify all sample equipment WebP assets and fallback image resolve cleanly
+    for (const asset of [
+        "/assets/equipment-fallback.webp",
+        "/assets/samples/arduino-uno.webp",
+        "/assets/samples/raspberry-pi.webp",
+        "/assets/samples/esp32.webp",
+        "/assets/samples/ultrasonic-sensor.webp",
+        "/assets/samples/servo-motor.webp",
+        "/assets/samples/robotics-kit.webp",
+        "/assets/samples/breadboard.webp",
+        "/assets/samples/digital-multimeter.webp",
+        "/assets/samples/3d-printer.webp"
+    ]) {
+        const res = await anon.request.get(asset);
+        assert.equal(res.status(), 200, "Missing asset " + asset);
+    }
+
+    // Homepage search routes to marketplace (zero console errors on public pages)
+    await anon.goto("/");
+    await anon.locator("#categories .category-link").first().waitFor();
+    await anon.getByLabel("Search equipment by name").fill("Oscilloscope");
+    await anon.getByRole("button", {name: "Search equipment"}).click();
+    await anon.waitForURL("**/marketplace.html?q=Oscilloscope");
+    assert.deepEqual(consoleErrors, [], "Unexpected console errors on public pages: " + consoleErrors.join("; "));
+
+    // Unauthenticated wishlist visits redirect to login and owner APIs reject anonymous callers
+    const anonGuard = await tab(t);
+    await anonGuard.goto("/wishlist.html");
+    await anonGuard.waitForURL("**/login.html?session=expired**");
+    assert.equal((await anonGuard.request.get("/api/v1/owner/equipment")).status(), 401);
+
+    // Student cannot manage owner inventory via UI or API
+    const student = await tab(t);
+    await register(student, "STUDENT", "filter-student@example.test");
+    await hasText(student, "#title", "Student dashboard");
+    assert.equal((await student.request.get("/api/v1/owner/equipment")).status(), 403);
+    await student.goto("/my-equipment.html");
+    await hasText(student, "#restricted", "Verified listing access");
+
+    // Seed two listings via a verified owner (one without photo to verify fallback image)
+    const owner = await tab(t);
+    const admin = await tab(t);
+    await register(owner, "OWNER", "filter-owner@example.test");
+    await hasText(owner, "#title", "Equipment owner dashboard");
+    await apply(owner, "Filter Lab");
+    await login(admin, adminEmail);
+    await admin.locator("#queue article").filter({hasText: "Filter Lab"})
+        .getByRole("button", {name: "Approve request"}).click();
+    await hasText(admin, "#queue-notice", "Request approved");
+
+    await owner.goto("/my-equipment.html#new");
+    await owner.getByLabel("Equipment name").fill("Bench Oscilloscope");
+    await owner.locator('select[name="categoryId"]').selectOption({index: 2});
+    await owner.locator('select[name="condition"]').selectOption("GOOD");
+    await owner.getByLabel("Description", {exact: true}).fill("Dual-channel 100 MHz bench oscilloscope.");
+    await owner.getByLabel("Pickup location or institution").fill("Central Lab");
+    await owner.getByLabel("Quantity", {exact: true}).fill("2");
+    await owner.getByLabel("Daily rate").fill("300.00");
+    await owner.getByRole("button", {name: "Publish listing"}).click();
+    await owner.locator("#list article").filter({hasText: "Bench Oscilloscope"}).waitFor();
+
+    // Marketplace filters, fallback image, card wishlist toggle, and equipment detail notice
+    await student.goto("/marketplace.html");
+    await student.getByLabel("Search equipment").fill("Oscilloscope");
+    await student.getByLabel("Pickup location").fill("Central");
+    await student.getByLabel("Condition").selectOption("GOOD");
+    await student.getByLabel("Minimum").fill("200");
+    await student.getByLabel("Maximum").fill("400");
+    await student.getByRole("button", {name: "Apply filters"}).click();
+
+    const card = student.locator("#results .equipment-card").filter({hasText: "Bench Oscilloscope"});
+    await card.waitFor();
+    const imgOk = await card.locator("img").evaluate(el => el.complete && el.naturalWidth > 0 && el.src.includes("equipment-fallback.webp"));
+    assert.ok(imgOk, "Fallback equipment image should render cleanly");
+
+    // Card wishlist toggle & idempotency
+    await card.getByRole("button", {name: "Save to wishlist"}).click();
+    await card.getByRole("button", {name: "Saved in wishlist"}).waitFor();
+    await student.reload();
+    await student.locator("#results .equipment-card").filter({hasText: "Bench Oscilloscope"})
+        .getByRole("button", {name: "Saved in wishlist"}).waitFor();
+
+    // Equipment detail page shows upcoming booking note without fake booking form
+    await student.locator("#results .equipment-card").filter({hasText: "Bench Oscilloscope"}).locator("a").first().click();
+    await hasText(student, ".upcoming-callout", "Rental booking · Coming soon");
+
+    // Responsive overflow check across desktop, tablet, and mobile viewports
+    for (const viewport of [
+        {width: 1280, height: 800},
+        {width: 768, height: 1024},
+        {width: 390, height: 844}
+    ]) {
+        await student.setViewportSize(viewport);
+        for (const route of ["/", "/marketplace.html", "/wishlist.html"]) {
+            await student.goto(route);
+            await student.waitForLoadState("networkidle");
+            const overflow = await student.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+            assert.equal(overflow, false, `Horizontal overflow at ${viewport.width}px on ${route}`);
+        }
+    }
+
+    assert.deepEqual(consoleErrors, [], "Unexpected console/page errors: " + consoleErrors.join("; "));
+    assert.deepEqual(failedAssets, [], "Unexpected HTTP >=400 asset errors: " + failedAssets.join("; "));
 });

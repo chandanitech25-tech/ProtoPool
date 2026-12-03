@@ -41,6 +41,8 @@ bindForm(form, async values => {
         body.role = values.role;
     }
     await api("/api/v1/auth/" + form.id, "POST", body);
+    const next = new URLSearchParams(location.search).get("next");
+    const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard.html";
     // The dashboard selects the view from the authenticated server profile.
-    location.replace("/dashboard.html");
+    location.replace(safeNext);
 });

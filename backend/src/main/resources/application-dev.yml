@@ -7,7 +7,12 @@ spring:
     password:
     driver-class-name: org.h2.Driver
 
+  sql:
+    init:
+      mode: always
+      data-locations: classpath:db/marketplace-categories.sql
   jpa:
+    defer-datasource-initialization: true
     hibernate:
       ddl-auto: update
     properties:

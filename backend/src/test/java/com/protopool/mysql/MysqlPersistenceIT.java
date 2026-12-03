@@ -43,9 +43,12 @@ class MysqlPersistenceIT {
                 "Set a stable JWT_SECRET of at least 32 bytes");
 
         String suffix = UUID.randomUUID().toString();
+        String adminEmail = "smoke-admin-" + suffix + "@example.test";
         String studentEmail = "smoke-student-" + suffix + "@example.test";
         String ownerEmail = "smoke-owner-" + suffix + "@example.test";
+        String listingName = "Smoke Sensor " + suffix.substring(0, 8);
         String password = UUID.randomUUID().toString();
+        long listingId;
         try (Connection db = DriverManager.getConnection(url, "protopool_app", System.getenv("DB_PASSWORD"))) {
             try (var s = db.createStatement(); var rows = s.executeQuery("SELECT DATABASE(), CURRENT_USER()")) {
                 assertTrue(rows.next());
@@ -55,26 +58,49 @@ class MysqlPersistenceIT {
             try (var s = db.createStatement(); var rows = s.executeQuery(Files.readString(Path.of("../database/check-schema.sql")))) {
                 assertFalse(rows.next(), "MySQL keys, indexes or table settings differ from the Phase 2 baseline");
             }
-            try (var server = new Server()) {
+            try (var server = new Server(adminEmail, password)) {
                 Client student = new Client(server.origin);
-                assertEquals("MySQL", student.call("GET", "/api/v1/health", null, 200).at("/database/engine").asText());
+                assertEquals("MySQL", db.getMetaData().getDatabaseProductName());
+                assertTrue(student.call("GET", "/api/v1/health", null, 200).at("/database/connected").asBoolean());
+                assertEquals(12, student.call("GET", "/api/v1/categories", null, 200).size());
                 student.register(studentEmail, password, "STUDENT");
                 student.call("PUT", ME, Map.of("fullName", "Updated Smoke Student"), 200);
                 Client owner = new Client(server.origin);
                 owner.register(ownerEmail, password, "OWNER");
-                owner.call("POST", HISTORY, Map.of("organizationName", "Smoke Lab", "justificationNotes", "I maintain lab equipment."), 201);
+                long verifId = owner.call("POST", HISTORY, Map.of("organizationName", "Smoke Lab", "justificationNotes", "I maintain lab equipment."), 201)
+                        .get("id").asLong();
+                Client admin = new Client(server.origin);
+                admin.login(adminEmail, password);
+                admin.call("POST", "/api/v1/admin/verification-requests/" + verifId + "/approve", Map.of("remarks", "Smoke approved"), 200);
+                long categoryId = owner.call("GET", "/api/v1/categories", null, 200).at("/0/id").asLong();
+                listingId = owner.call("POST", "/api/v1/owner/equipment", Map.of(
+                        "name", listingName,
+                        "categoryId", categoryId,
+                        "description", "Smoke test hardware listing for restart persistence.",
+                        "location", "Smoke Lab 101",
+                        "quantity", 2,
+                        "condition", "GOOD",
+                        "dailyRate", 95.00
+                ), 201).get("id").asLong();
+                student.call("PUT", "/api/v1/wishlist/" + listingId, Map.of(), 200);
                 checkRows(db, studentEmail, ownerEmail);
             }
-            try (var restarted = new Server()) {
+            try (var restarted = new Server(adminEmail, password)) {
                 Client student = new Client(restarted.origin);
-                assertEquals("MySQL", student.call("GET", "/api/v1/health", null, 200).at("/database/engine").asText());
+                assertEquals("MySQL", db.getMetaData().getDatabaseProductName());
+                assertTrue(student.call("GET", "/api/v1/health", null, 200).at("/database/connected").asBoolean());
                 student.call("GET", ME, null, 401);
+                JsonNode searchItems = student.call("GET", "/api/v1/equipment?q=" + suffix.substring(0, 8), null, 200).get("items");
+                assertEquals(1, searchItems.size());
+                assertEquals(listingName, searchItems.at("/0/name").asText());
                 student.login(studentEmail, password);
                 assertEquals("Updated Smoke Student", student.call("GET", ME, null, 200).get("fullName").asText());
+                assertEquals(listingId, student.call("GET", "/api/v1/wishlist", null, 200).at("/0/id").asLong());
                 student.call("GET", "/api/v1/admin/verification-requests", null, 403);
                 Client owner = new Client(restarted.origin);
                 owner.login(ownerEmail, password);
-                assertEquals("PENDING", owner.call("GET", HISTORY, null, 200).at("/0/status").asText());
+                assertEquals("VERIFIED", owner.call("GET", HISTORY, null, 200).at("/0/status").asText());
+                assertEquals(listingName, owner.call("GET", "/api/v1/owner/equipment", null, 200).at("/0/name").asText());
                 checkRows(db, studentEmail, ownerEmail);
             }
         }
@@ -95,7 +121,7 @@ class MysqlPersistenceIT {
             query.setString(1, owner);
             try (var rows = query.executeQuery()) {
                 assertTrue(rows.next());
-                assertEquals("PENDING", rows.getString(1));
+                assertTrue(rows.getString(1).equals("PENDING") || rows.getString(1).equals("VERIFIED"));
             }
         }
     }
@@ -104,7 +130,7 @@ class MysqlPersistenceIT {
         private final Process child;
         private final String origin;
 
-        Server() throws Exception {
+        Server(String adminEmail, String adminPassword) throws Exception {
             var builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                     "-jar", System.getProperty("smoke.jar"), "--spring.profiles.active=mysql",
                     "--server.address=127.0.0.1", "--server.port=0", "--spring.jpa.hibernate.ddl-auto=validate");
@@ -113,6 +139,8 @@ class MysqlPersistenceIT {
             for (String key : new String[]{"DB_URL", "DB_USERNAME", "DB_PASSWORD", "JWT_SECRET"}) {
                 builder.environment().put(key, System.getenv(key));
             }
+            builder.environment().put("PROTOPOOL_ADMIN_EMAIL", adminEmail);
+            builder.environment().put("PROTOPOOL_ADMIN_PASSWORD", adminPassword);
             child = builder.redirectErrorStream(true).start();
             var ready = new CompletableFuture<String>();
             Thread.startVirtualThread(() -> {
@@ -158,7 +186,7 @@ class MysqlPersistenceIT {
             call("POST", "/api/v1/auth/login", Map.of("email", email, "password", password), 200);
         }
 
-        JsonNode call(String method, String path, Map<String,String> data, int status) throws Exception {
+        JsonNode call(String method, String path, Map<String, Object> data, int status) throws Exception {
             var request = HttpRequest.newBuilder(URI.create(origin + path)).timeout(Duration.ofSeconds(10));
             if (data != null) {
                 if (cookies.getCookieStore().getCookies().stream().noneMatch(c -> c.getName().equals("XSRF-TOKEN"))) {

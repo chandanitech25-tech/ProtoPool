@@ -72,9 +72,10 @@ async function csrfHeader() {
 export async function api(path, method = "GET", body) {
     try {
         const headers = method === "GET" ? {} : await csrfHeader();
-        if (body !== undefined) headers["Content-Type"] = "application/json";
+        const multipart = body instanceof FormData;
+        if (body !== undefined && !multipart) headers["Content-Type"] = "application/json";
         const {ok, httpStatus, payload} = await requestJson(path, {
-            method, headers, body: JSON.stringify(body)
+            method, headers, body: multipart ? body : JSON.stringify(body)
         });
         if (!ok || !payload.success) {
             if (httpStatus === 401 && document.body.dataset.workspace) {

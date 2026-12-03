@@ -1,0 +1,56 @@
+# ProtoPool — Academic & Viva Guide (Hinglish + English)
+
+Yeh guide ProtoPool ke Phases 1–3 (Foundation, Authentication/MySQL, aur Robotics Equipment Marketplace) mein use hue saare core CS aur software engineering concepts ko explain karti hai.
+
+---
+
+## 1. Architecture & Core Technologies (Hinglish Summary)
+
+- **Java OOP (Encapsulation, Inheritance, Abstraction, Polymorphism):**
+  - Har domain (`User`, `VerificationRequest`, `EquipmentListing`, `EquipmentCategory`, `WishlistEntry`) apne state aur domain helpers (jaise `user.requiresAdminVerification()`, `user.isPrivilegedAccessUnlocked()`) encapsulate karta hai.
+  - `ListingImages` interface abstraction deta hai taaki future mein `LocalListingImages` ko S3/cloud storage implementation se bina service badle replace kiya ja sake.
+  - Java 25 `record` DTOs (`ApiResponse<T>`, `UserProfileResponse`, `EquipmentDtos.Result`) immutable API contracts enforce karte hain aur kabhi `passwordHash` expose nahi karte.
+- **Spring Boot & Spring MVC:**
+  - Modular monolith architecture mein `@RestController` (`AuthController`, `UserController`, `AdminVerificationController`, `EquipmentController`, `HealthController`) HTTP requests validate karke `@Service` layer ko delegate karte hain.
+- **Hibernate ORM & Spring Data JPA:**
+  - JPA entities (`@Entity`, `@Table`, `@ManyToOne(fetch = LAZY)`, `@ElementCollection`, `@Version`) Java objects ko MySQL tables se map karte hain.
+  - `JpaSpecificationExecutor` dynamic multi-filter search (`q`, `categoryId`, `minPrice`, `maxPrice`, `condition`, `location`) SQL injection ke bina build karta hai.
+  - `@EntityGraph` N+1 query problem avoid karta hai aur `@Version` concurrent edit conflicts (`409 Conflict`) rokta hai.
+- **DBMS & Normalization (3NF):**
+  - `users` aur `verification_requests` alag hain taaki rejection + resubmission history bina data duplication ke track ho sake.
+  - `equipment_categories` normalized lookup table hai (12 categories); `equipment_specifications` key-value attributes store karta hai (`PRIMARY KEY (equipment_id, spec_key)`); `equipment_wishlist` many-to-many junction table hai unique `(user_id, equipment_id)` constraint ke saath.
+- **Spring Security, JWT HttpOnly Cookies & CSRF:**
+  - Passwords `BCryptPasswordEncoder` se hash hote hain.
+  - Login/Registration par `JwtService` HS256 JWT banakar `HttpOnly`, `SameSite=Lax` cookie mein bhejta hai taaki JavaScript (`localStorage`) token chura na sake (XSS protection).
+  - Cookie-based mutations par `CookieCsrfTokenRepository` + `SpaCsrfTokenRequestHandler` (`X-XSRF-TOKEN`) CSRF attacks rokta hai.
+  - `LoginAttemptService` brute-force login attempts throttle karta hai (`429 Too Many Requests`).
+- **Advanced Vanilla JavaScript:**
+  - ES Modules (`import`/`export`), `async/await` + `fetch()` with `AbortController` timeouts, `URLSearchParams` + `history.pushState` filtering, safe DOM creation (`textContent` instead of `innerHTML` to prevent XSS), aur `FormData` multipart image upload.
+- **Exception Handling & Testing:**
+  - `@RestControllerAdvice` (`GlobalExceptionHandler`) sabhi exceptions ko uniform `ApiResponse.error(...)` HTTP codes (`400`, `401`, `403`, `404`, `409`, `413`, `429`) mein convert karta hai.
+  - JUnit 5, Mockito, Spring MockMvc, Playwright/Chrome E2E tests, MySQL restart-persistence test, aur Python `unittest` poori stack verify karte hain.
+
+---
+
+## 2. Important Viva Questions & Answers
+
+**Q1. Why did ProtoPool choose a Modular Monolith over Microservices?**  
+**A:** Early-stage startup validation mein single deployable Spring Boot JAR fast iteration, ACID transactions (jaise verification approval ya inventory updates), aur zero network/deployment overhead deta hai, jabki clean package boundaries (`auth`, `user`, `equipment`) future extraction ko aasaan rakhti hain.
+
+**Q2. Why store the JWT in an `HttpOnly` cookie instead of `localStorage`?**  
+**A:** `localStorage` ko koi bhi injected script (XSS) padh sakti hai. `HttpOnly` cookie ko browser JavaScript read nahi kar sakta. Cookie attacks (CSRF) rokne ke liye saath mein `SameSite=Lax` aur `X-XSRF-TOKEN` double-submit CSRF protection lagayi gayi hai.
+
+**Q3. How do you prevent a student or unverified owner from publishing equipment?**  
+**A:** Teen layers par: (1) `SecurityConfig` `/api/v1/owner/**` ko sirf `ROLE_OWNER` aur `ROLE_CLUB_ADMIN` tak restrict karta hai (`403` for `STUDENT`/`PLATFORM_ADMIN`), (2) `@PreAuthorize` method-level check lagata hai, aur (3) `EquipmentService.publisher(...)` database se verify karta hai ki user `ACTIVE` aur `VERIFIED` dono ho.
+
+**Q4. How is cross-owner modification prevented, and how do concurrent edits behave?**  
+**A:** `Listings.forOwnerUpdate(id, ownerId)` row ko `PESSIMISTIC_WRITE` lock ke saath sirf `owner.id` match hone par load karta hai (doosre owner ko `404` milta hai). Saath hi `@Version` optimistic locking check karti hai ki client purane version ko overwrite na kare (`409 Conflict`).
+
+**Q5. How do you prevent SQL injection in dynamic marketplace search?**  
+**A:** `EquipmentService.browse()` JPA Criteria API (`Specification<EquipmentListing>`) aur parameterized `Predicate`s use karta hai, aur `LIKE` wildcards (`!`, `%`, `_`) ko escape karta hai. Koi raw string-concatenated SQL query use nahi hoti.
+
+**Q6. Why are image uploads re-encoded on the server?**  
+**A:** Sirf file extension trust karne ke bajaye `LocalListingImages` `ImageIO` se actual JPEG/PNG image decode karta hai, dimensions/size limit (≤ 4 MiB, ≤ 12 MP) check karta hai, aur ek naye `BufferedImage` mein redraw karke fresh UUID `.jpg` save karta hai—taaki EXIF metadata ya embedded malicious payloads strip ho jaayein.
+
+**Q7. How does `MysqlPersistenceIT` prove real database persistence?**  
+**A:** Yeh `mysql` profile aur `--spring.jpa.hibernate.ddl-auto=validate` ke saath actual packaged JAR ko start karta hai, real MySQL `protopool` DB mein accounts, verification approval, equipment listing aur wishlist save karta hai, JVM stop karke dobara start karta hai, aur naye process se wahi records wapas verify karta hai.

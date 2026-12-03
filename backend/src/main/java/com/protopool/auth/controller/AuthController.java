@@ -13,6 +13,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -56,6 +57,17 @@ public class AuthController {
                         "parameterName", csrfToken.getParameterName(),
                         "token", csrfToken.getToken()
                 )
+        ));
+    }
+
+    @GetMapping("/session")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> session(Authentication authentication) {
+        boolean signedIn = authentication != null
+                && authentication.isAuthenticated()
+                && !"anonymousUser".equals(authentication.getPrincipal());
+        return ResponseEntity.ok(ApiResponse.ok(
+                signedIn ? "Session active" : "Anonymous session",
+                Map.of("authenticated", signedIn)
         ));
     }
 
