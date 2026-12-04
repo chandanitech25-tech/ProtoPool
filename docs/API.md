@@ -154,6 +154,18 @@ Detailed UI walkthrough: [STUDENT_BOOKING_UI.md](STUDENT_BOOKING_UI.md).
 - **`/my-waitlist.html`** — FIFO queue positions (`GET /api/v1/waitlist`), leave (`POST /api/v1/waitlist/{id}/leave`), convert (`POST /api/v1/waitlist/{id}/convert`)
 - **`/notifications.html`** — Real in-app availability notifications (`GET /api/v1/waitlist/notifications`) + booking updates + navbar bell badge
 
+## 13. Owner Booking, Calendar, Conflict Report & Waitlist Workspace (Phase 5F)
+
+Detailed UI & workflow guide: [OWNER_BOOKING_UI.md](OWNER_BOOKING_UI.md).
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `GET` | `/api/v1/owner/bookings/calendar` | Verified `OWNER` / `CLUB_ADMIN` | Retrieves complete overlapping `PENDING`, `CONFIRMED`, and `ISSUED` bookings inside `[from, to)` (`<= 62` days, defaults to current IST month) plus per-equipment working/damaged/maintenance capacity (`404` if non-owned `equipmentId`) |
+| `GET` | `/api/v1/owner/bookings/conflict-report` | Verified `OWNER` / `CLUB_ADMIN` | Returns severity-classified conflict alerts distinguishing **`CONFIRMED_SHORTFALL`** (damage/maintenance/stock reduction impacting confirmed bookings) from **`PENDING_CAPACITY_BLOCK`** (overlapping reservations or capacity blocks on incoming pending requests) with cause codes (`DAMAGED_EQUIPMENT`, `UNDER_MAINTENANCE`, `OVERLAPPING_CONFIRMED`, `STOCK_REDUCTION`, `OVERDUE_ISSUED`, `INACTIVE_LISTING`, `INSUFFICIENT_CAPACITY`) |
+
+- **`/owner-bookings.html`** — Owner KPI strip (`/summary`, `/waitlist/summary`, `/conflict-report`), conflict alerts panel, incoming request queue (`?q=&status=&equipmentId=&startDateFrom=&endDateTo=&sort=&page=&size=`), pre-approval availability verification modal (`GET /api/v1/equipment/{id}/availability` -> `POST /approve`), rejection (`POST /reject`), owner cancellation (`POST /cancel`), and interactive IST Reservation Calendar (`#calendar`)
+- **`/owner-waitlist.html`** — Owner waitlist KPIs, per-listing breakdown (`GET /api/v1/owner/waitlist/summary`), and read-only FIFO queue entries (`GET /api/v1/owner/waitlist`)
+
 
 
 

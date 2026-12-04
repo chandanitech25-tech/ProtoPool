@@ -416,6 +416,74 @@ class BookingLifecycleIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.capacityConflict").value(true))
                 .andExpect(jsonPath("$.data.capacityShortfall").value(1));
+
+        mvc.perform(get("/api/v1/owner/bookings/conflict-report").header(AUTHORIZATION, bearer(owner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.confirmedShortfallCount").value(1))
+                .andExpect(jsonPath("$.data.alerts[0].severity").value("CONFIRMED_SHORTFALL"))
+                .andExpect(jsonPath("$.data.alerts[0].shortfallQuantity").value(1))
+                .andExpect(jsonPath("$.data.alerts[0].causes[0]").value("UNDER_MAINTENANCE"));
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void ownerCalendarReturnsCrossBoundaryBookingsAndEnforcesAuthorizationAndConflictReportSeparatesPendingFromConfirmed() throws Exception {
+        User ownerA = createUser("Owner Cal A", Role.OWNER, VerificationStatus.VERIFIED, AccountStatus.ACTIVE);
+        User ownerB = createUser("Owner Cal B", Role.OWNER, VerificationStatus.VERIFIED, AccountStatus.ACTIVE);
+        User s1 = createUser("Student Cal 1", Role.STUDENT, VerificationStatus.VERIFIED, AccountStatus.ACTIVE);
+        User s2 = createUser("Student Cal 2", Role.STUDENT, VerificationStatus.VERIFIED, AccountStatus.ACTIVE);
+
+        long eqA = createEquipment(ownerA, "Jetson AGX Orin", 1, "400.00", "1000.00");
+        long eqB = createEquipment(ownerB, "Owner B Scanner", 1, "200.00", "500.00");
+
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Kolkata"));
+        LocalDate start1 = today.plusDays(2);
+        LocalDate end1 = today.plusDays(12);
+        long confirmedBooking = submitBooking(s1, eqA, start1, end1, 1, "Calibration sprint");
+        long overlappingPending = submitBooking(s2, eqA, today.plusDays(4), today.plusDays(8), 1, "Competing request");
+
+        // Owner approves booking 1 -> booking 2 becomes PENDING_CAPACITY_BLOCK in conflict-report
+        mvc.perform(post("/api/v1/owner/bookings/{id}/approve", confirmedBooking)
+                        .with(csrf())
+                        .header(AUTHORIZATION, bearer(ownerA))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk());
+
+        mvc.perform(get("/api/v1/owner/bookings/conflict-report").header(AUTHORIZATION, bearer(ownerA)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.confirmedShortfallCount").value(0))
+                .andExpect(jsonPath("$.data.pendingBlockedCount").value(1))
+                .andExpect(jsonPath("$.data.alerts[0].bookingId").value(overlappingPending))
+                .andExpect(jsonPath("$.data.alerts[0].severity").value("PENDING_CAPACITY_BLOCK"));
+
+        // Calendar query over [today+5, today+10) MUST include booking starting earlier at today+2 (start < to && end > from)
+        mvc.perform(get("/api/v1/owner/bookings/calendar")
+                        .param("from", today.plusDays(5).toString())
+                        .param("to", today.plusDays(10).toString())
+                        .header(AUTHORIZATION, bearer(ownerA)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.timezone").value("Asia/Kolkata"))
+                .andExpect(jsonPath("$.data.bookings.length()").value(2))
+                .andExpect(jsonPath("$.data.equipmentCapacities[0].equipmentId").value(eqA))
+                .andExpect(jsonPath("$.data.equipmentCapacities[0].workingCapacity").value(1));
+
+        // Cross-owner equipmentId & student role guards
+        mvc.perform(get("/api/v1/owner/bookings/calendar")
+                        .param("equipmentId", String.valueOf(eqB))
+                        .header(AUTHORIZATION, bearer(ownerA)))
+                .andExpect(status().isNotFound());
+
+        mvc.perform(get("/api/v1/owner/bookings/calendar")
+                        .header(AUTHORIZATION, bearer(s1)))
+                .andExpect(status().isForbidden());
+
+        // Range guard (> 62 days rejected with 400)
+        mvc.perform(get("/api/v1/owner/bookings/calendar")
+                        .param("from", today.toString())
+                        .param("to", today.plusDays(90).toString())
+                        .header(AUTHORIZATION, bearer(ownerA)))
+                .andExpect(status().isBadRequest());
     }
 
     private long submitBooking(User student, long eqId, LocalDate start, LocalDate end, int qty, String notes) throws Exception {

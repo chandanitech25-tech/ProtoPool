@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0F172A">
+    <title>Owner waitlist management · ProtoPool</title>
+    <link rel="icon" href="/favicon.svg">
+    <link rel="stylesheet" href="/css/workspace.css">
+    <link rel="stylesheet" href="/css/inventory-workspace.css">
+    <link rel="stylesheet" href="/css/booking.css">
+</head>
+<body data-workspace="owner-waitlist-saas">
+<a class="skip" href="#main">Skip to owner waitlist</a>
+<header class="topbar">
+    <div class="wide nav-row">
+        <a class="brand" href="/" aria-label="ProtoPool home"><img src="/favicon.svg" width="40" height="40" alt="">ProtoPool</a>
+        <nav aria-label="Primary">
+            <a href="/dashboard.html">Overview</a>
+            <a href="/my-equipment.html" class="custodian-nav" hidden>My equipment</a>
+            <a href="/inventory.html#overview" class="custodian-nav" hidden>Inventory</a>
+            <a href="/maintenance.html" class="custodian-nav" hidden>Maintenance</a>
+            <a href="/owner-bookings.html" class="custodian-nav" hidden>Bookings</a>
+            <a href="/owner-waitlist.html" class="custodian-nav" aria-current="page" hidden>Waitlist</a>
+            <a href="/marketplace.html">Browse equipment</a>
+            <a href="/profile.html">Profile</a>
+            <button type="button" class="quiet" id="logout" hidden>Sign out</button>
+        </nav>
+    </div>
+</header>
+
+<main id="main" class="wide">
+    <p id="notice" class="notice" role="status" aria-live="polite"></p>
+    <div id="loading" class="stack" style="margin-top:1.5rem;" role="status" aria-label="Loading owner waitlist workspace">
+        <div class="skeleton"></div>
+        <div class="skeleton"></div>
+    </div>
+    <button id="retry" type="button" class="secondary" hidden>Retry loading</button>
+
+    <section id="restricted" class="panel" style="margin-top:2rem;" hidden>
+        <p class="kicker">Access restricted</p>
+        <h2>Verified custodian access required</h2>
+        <p>Only active, platform-verified equipment owners and club administrators can inspect equipment waitlist queues.</p>
+        <div class="actions" style="margin-top:1rem;">
+            <a class="primary button-link" id="restricted-verify" href="/verification.html" hidden>Manage verification</a>
+            <a class="secondary button-link" href="/dashboard.html">Back to dashboard</a>
+            <a class="secondary button-link" href="/marketplace.html">Browse equipment</a>
+        </div>
+    </section>
+
+    <div id="workspace-shell" class="saas-shell" hidden>
+        <aside>
+            <button id="mobile-menu-toggle" type="button" class="secondary mobile-menu-btn" aria-expanded="false" aria-controls="saas-sidebar">
+                Workspace menu
+            </button>
+            <div id="saas-sidebar" class="saas-sidebar"></div>
+        </aside>
+
+        <div class="saas-main section-stack">
+            <section class="page-hero">
+                <div>
+                    <p class="kicker">Demand intelligence &amp; FIFO queue</p>
+                    <h1 id="workspace-heading">Waitlist Management</h1>
+                    <p class="subtitle">Read-only visibility into student FIFO queues, automated notification deadlines, and conversion demand across your equipment fleet.</p>
+                </div>
+                <div class="hero-actions">
+                    <a class="secondary button-link" href="/owner-bookings.html#requests">Booking Requests</a>
+                    <a class="secondary button-link" href="/owner-bookings.html#calendar">Calendar</a>
+                    <button type="button" class="primary" id="owl-refresh-all">Refresh Waitlist</button>
+                </div>
+            </section>
+
+            <div class="fifo-banner" role="note">
+                <strong>Strict FIFO Fairness Policy (Automated Ordering)</strong>
+                <span class="metadata">Entries are ordered strictly by <code>joinedAt ASC, id ASC</code>. When a confirmed booking cancels or repaired stock returns, ProtoPool automatically notifies the earliest eligible waiting student. Owners cannot manually reorder or bypass queue entries.</span>
+            </div>
+
+            <div class="owner-kpis" aria-live="polite">
+                <article class="kpi-card"><span class="kpi-label">Waiting in FIFO</span><span class="kpi-value" id="wl-kpi-waiting">—</span><span class="kpi-sub">Active queued demand</span></article>
+                <article class="kpi-card"><span class="kpi-label">Notified</span><span class="kpi-value" id="wl-kpi-notified">—</span><span class="kpi-sub">Active response window</span></article>
+                <article class="kpi-card"><span class="kpi-label">Converted</span><span class="kpi-value" id="wl-kpi-converted">—</span><span class="kpi-sub">Moved into bookings</span></article>
+                <article class="kpi-card"><span class="kpi-label">Cancelled</span><span class="kpi-value" id="wl-kpi-cancelled">—</span><span class="kpi-sub">Left by student</span></article>
+                <article class="kpi-card"><span class="kpi-label">Expired</span><span class="kpi-value" id="wl-kpi-expired">—</span><span class="kpi-sub">Deadline or pickup elapsed</span></article>
+            </div>
+
+            <section class="panel">
+                <div class="section-head">
+                    <div>
+                        <p class="kicker">Equipment demand summary</p>
+                        <h2>Queue Breakdown by Listing</h2>
+                    </div>
+                </div>
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                        <tr>
+                            <th>Equipment</th>
+                            <th>Waiting</th>
+                            <th>Notified</th>
+                            <th>Converted</th>
+                            <th>Action</th>
+                        </tr>
+                        </thead>
+                        <tbody id="wl-breakdown-body"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="panel">
+                <div class="section-head">
+                    <div>
+                        <p class="kicker">Strict chronological order</p>
+                        <h2>FIFO Queue Entries</h2>
+                    </div>
+                </div>
+
+                <div class="toolbar">
+                    <label class="field" for="owl-status">Status
+                        <select id="owl-status">
+                            <option value="">All statuses</option>
+                            <option value="WAITING">Waiting in FIFO</option>
+                            <option value="NOTIFIED">Notified</option>
+                            <option value="CONVERTED">Converted</option>
+                            <option value="CANCELLED">Cancelled</option>
+                            <option value="EXPIRED">Expired</option>
+                        </select>
+                    </label>
+                    <label class="field" for="owl-equipment">Equipment
+                        <select id="owl-equipment">
+                            <option value="">All equipment</option>
+                        </select>
+                    </label>
+                    <label class="field" for="owl-from">Pickup from
+                        <input id="owl-from" type="date">
+                    </label>
+                    <label class="field" for="owl-to">Return to
+                        <input id="owl-to" type="date">
+                    </label>
+                    <button type="button" class="secondary btn-sm" id="owl-reset">Clear filters</button>
+                </div>
+
+                <p id="owl-filter-error" class="notice error" hidden></p>
+                <div id="owl-list" class="booking-list" aria-live="polite"></div>
+
+                <div class="pagination">
+                    <button type="button" class="secondary" id="owl-prev" disabled>Previous</button>
+                    <span id="owl-page-info" class="metadata">Page 1 of 1</span>
+                    <button type="button" class="secondary" id="owl-next" disabled>Next</button>
+                </div>
+            </section>
+        </div>
+    </div>
+</main>
+
+<script type="module" src="/js/owner-waitlist.js"></script>
+</body>
+</html>

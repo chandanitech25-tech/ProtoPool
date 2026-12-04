@@ -31,8 +31,9 @@
 - **5B (Completed):** Concurrency-safe `PENDING` student booking submission, immutable price snapshots, active duplicate protection, and isolated retrieval/summary APIs (`329c433`).
 - **5C (Completed):** Owner approval/rejection, atomic idempotent student/owner cancellation, stock conflict safety checks, and scheduled pending booking expiry (`c2df981`).
 - **5D (Completed):** Persistent FIFO waitlist queue (`idx_waitlist_fifo`), `AFTER_COMMIT` promotions on booking cancellation/expiry/maintenance/stock growth, strict head-of-line blocking, notification expiry scheduler, and atomic conversion into `PENDING` bookings.
-- **5E (Completed):** Interactive rental availability & quotation panel (`equipment.html`), `my-bookings.html`, `my-waitlist.html`, `notifications.html`, student notification bell, upgraded Student Hub on `dashboard.html`, and Playwright E2E regression tests.
-- **5F–5G (Next):** Owner Booking Requests & Conflicts Workspace UI, QR-based hardware pickup/return custody lifecycle (`CONFIRMED -> ISSUED -> RETURNED`), condition inspection, and overdue tracking.
+- **5E (Completed):** Interactive rental availability & quotation panel (`equipment.html`), `my-bookings.html`, `my-waitlist.html`, `notifications.html`, student notification bell, upgraded Student Hub on `dashboard.html`, and Playwright E2E regression tests (`25d06e6`).
+- **5F (Completed):** Owner Booking Requests, Pre-Approval Availability Verification, Mandatory Rejection & Cancellation Flows, IST Reservation Calendar (`/api/v1/owner/bookings/calendar`), Confirmed vs Pending Conflict Management (`/api/v1/owner/bookings/conflict-report`), Owner Read-Only FIFO Waitlist Workspace (`owner-waitlist.html`), unified owner sidebar navigation, and Playwright E2E + Java integration verification.
+- **5G (Next):** QR-based hardware pickup/return custody lifecycle (`CONFIRMED -> ISSUED -> RETURNED`), condition inspection, and overdue tracking.
 
 ## Phase 6: Intelligent Engineering Suite (DSA & COA)
 - Add `equipment_specs` COA metadata (voltage, current, buses, architecture).

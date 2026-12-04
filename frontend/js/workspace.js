@@ -9,7 +9,7 @@ const statuses = {PENDING: "Pending", VERIFIED: "Approved", REJECTED: "Rejected"
 const tools = {
     STUDENT: ["Smart Project Builder"],
     OWNER: ["Rental analytics"],
-    CLUB_ADMIN: ["Resource bookings"]
+    CLUB_ADMIN: []
 };
 const isApplicant = role => role === "OWNER" || role === "CLUB_ADMIN";
 const node = (tag, text, className) => {
@@ -207,10 +207,13 @@ async function dashboard(data) {
         }
         $("#owner-inventory").hidden = false;
         try {
-            const [listings, invSummary, maintSummary] = await Promise.all([
+            const [listings, invSummary, maintSummary, bkSummary, wlSummary, conflictReport] = await Promise.all([
                 api("/api/v1/owner/equipment"),
                 api("/api/v1/owner/inventory/summary"),
-                api("/api/v1/owner/maintenance/summary")
+                api("/api/v1/owner/maintenance/summary"),
+                api("/api/v1/owner/bookings/summary"),
+                api("/api/v1/owner/waitlist/summary"),
+                api("/api/v1/owner/bookings/conflict-report")
             ]);
             const active = listings.filter(item => item.status === "ACTIVE").length;
             const quantity = listings.reduce((sum, item) => sum + item.quantity, 0);
@@ -224,14 +227,27 @@ async function dashboard(data) {
                     .format(maintSummary.totalMaintenanceCost || 0);
                 brief.textContent = openTotal + " active maintenance · " + spend + " total spend";
             }
+            const bkBrief = $("#booking-brief");
+            if (bkBrief) {
+                const conflicts = (conflictReport.confirmedShortfallCount || 0) + (conflictReport.pendingBlockedCount || 0);
+                const wlActive = (wlSummary.waitingCount || 0) + (wlSummary.notifiedCount || 0);
+                bkBrief.textContent =
+                    `${bkSummary.pendingCount || 0} pending requests · ${bkSummary.confirmedCount || 0} confirmed · ` +
+                    `${conflicts} conflicts · ${wlActive} waitlist active`;
+            }
         } catch (error) {
             $("#inventory-summary").textContent = error.message;
         }
     }
-    for (const title of tools[profile.role]) {
-        const item = node("li");
-        item.append(node("strong", title), node("span", "Coming Soon", "tag"));
-        $("#future").append(item);
+    const roleTools = tools[profile.role] || [];
+    if (!roleTools.length) {
+        $("#tools").hidden = true;
+    } else {
+        for (const title of roleTools) {
+            const item = node("li");
+            item.append(node("strong", title), node("span", "Coming Soon", "tag"));
+            $("#future").append(item);
+        }
     }
 }
 

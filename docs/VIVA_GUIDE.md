@@ -63,3 +63,7 @@ Yeh guide ProtoPool ke Phases 1–4 (Foundation, Authentication/MySQL, Robotics 
 
 **Q10. How does the student booking frontend avoid race conditions and XSS while staying Vanilla JS?**  
 **A:** [STUDENT_BOOKING_UI.md](STUDENT_BOOKING_UI.md) mein documented hai: `booking-panel.js` fast date/quantity edits par `220ms` debouncing + `AbortController` + sequence counter use karta hai taaki purani slow responses naye quotation/availability UI ko overwrite na karein; authentication `HttpOnly` cookie + `X-XSRF-TOKEN` CSRF par rehta hai (kabhi `localStorage` nahi), aur sabhi dynamic DOM elements `document.createElement` + `.textContent` se bante hain (zero `innerHTML`).
+
+**Q11. How do Owner Reservation Calendar and Conflict Management stay accurate across paginated booking lists (`Phase 5F`)?**  
+**A:** [OWNER_BOOKING_UI.md](OWNER_BOOKING_UI.md) mein documented hai: calendar ke liye dedicated read-only endpoint `GET /api/v1/owner/bookings/calendar` (`[from, to)` max 62 days, `startDate < to && endDate > from`) use hota hai taaki cross-month aur multi-page confirmed reservations kabhi miss na hon, aur `PENDING` requests confirmed capacity ko lock nahi karte. Concurrent approvals par UI kabhi auto-retry nahi karta—HTTP `409 Conflict` milte hi `#conflict-banner` dikhakar fresh state reload karwata hai.
+

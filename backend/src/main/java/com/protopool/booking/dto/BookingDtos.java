@@ -88,6 +88,68 @@ public final class BookingDtos {
     ) {
     }
 
+    public enum ConflictSeverity {
+        CONFIRMED_SHORTFALL,
+        PENDING_CAPACITY_BLOCK
+    }
+
+    public record OwnerConflictAlert(
+            ConflictSeverity severity,
+            Long bookingId,
+            String bookingReference,
+            Long equipmentId,
+            String equipmentName,
+            Long studentId,
+            String studentName,
+            String studentInstitution,
+            LocalDate startDate,
+            LocalDate endDate,
+            int requestedQuantity,
+            BookingStatus bookingStatus,
+            long bookingVersion,
+            int workingCapacity,
+            int totalListedQuantity,
+            int damagedQuantity,
+            int maintenanceQuantity,
+            int retiredQuantity,
+            int peakCommittedQuantity,
+            int availableQuantity,
+            int shortfallQuantity,
+            int overlappingConfirmedCount,
+            int overlappingIssuedCount,
+            List<String> causes,
+            String summary
+    ) {
+    }
+
+    public record OwnerConflictReportResponse(
+            long confirmedShortfallCount,
+            long pendingBlockedCount,
+            List<OwnerConflictAlert> alerts
+    ) {
+    }
+
+    public record OwnerCalendarEquipmentCapacity(
+            Long equipmentId,
+            String equipmentName,
+            String listingStatus,
+            int totalListedQuantity,
+            int workingCapacity,
+            int damagedQuantity,
+            int maintenanceQuantity,
+            int retiredQuantity
+    ) {
+    }
+
+    public record OwnerCalendarResponse(
+            String timezone,
+            LocalDate fromDate,
+            LocalDate toDate,
+            List<BookingResponse> bookings,
+            List<OwnerCalendarEquipmentCapacity> equipmentCapacities
+    ) {
+    }
+
     public record ExpirySweepResponse(
             int expiredCount
     ) {

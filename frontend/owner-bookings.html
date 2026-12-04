@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0F172A">
+    <title>Owner booking management · ProtoPool</title>
+    <link rel="icon" href="/favicon.svg">
+    <link rel="stylesheet" href="/css/workspace.css">
+    <link rel="stylesheet" href="/css/inventory-workspace.css">
+    <link rel="stylesheet" href="/css/booking.css">
+</head>
+<body data-workspace="owner-bookings-saas">
+<a class="skip" href="#main">Skip to booking workspace</a>
+<header class="topbar">
+    <div class="wide nav-row">
+        <a class="brand" href="/" aria-label="ProtoPool home"><img src="/favicon.svg" width="40" height="40" alt="">ProtoPool</a>
+        <nav aria-label="Primary">
+            <a href="/dashboard.html">Overview</a>
+            <a href="/my-equipment.html" class="custodian-nav" hidden>My equipment</a>
+            <a href="/inventory.html#overview" class="custodian-nav" hidden>Inventory</a>
+            <a href="/maintenance.html" class="custodian-nav" hidden>Maintenance</a>
+            <a href="/owner-bookings.html" class="custodian-nav" aria-current="page" hidden>Bookings</a>
+            <a href="/owner-waitlist.html" class="custodian-nav" hidden>Waitlist</a>
+            <a href="/marketplace.html">Browse equipment</a>
+            <a href="/profile.html">Profile</a>
+            <button type="button" class="quiet" id="logout" hidden>Sign out</button>
+        </nav>
+    </div>
+</header>
+
+<main id="main" class="wide">
+    <p id="notice" class="notice" role="status" aria-live="polite"></p>
+    <div id="loading" class="stack" style="margin-top:1.5rem;" role="status" aria-label="Loading owner booking workspace">
+        <div class="skeleton"></div>
+        <div class="skeleton"></div>
+    </div>
+    <button id="retry" type="button" class="secondary" hidden>Retry loading</button>
+
+    <section id="restricted" class="panel" style="margin-top:2rem;" hidden>
+        <p class="kicker">Access restricted</p>
+        <h2>Verified custodian access required</h2>
+        <p>Only active, platform-verified equipment owners and club administrators can manage incoming bookings and reservation calendars.</p>
+        <div class="actions" style="margin-top:1rem;">
+            <a class="primary button-link" id="restricted-verify" href="/verification.html" hidden>Manage verification</a>
+            <a class="secondary button-link" href="/dashboard.html">Back to dashboard</a>
+            <a class="secondary button-link" href="/marketplace.html">Browse equipment</a>
+        </div>
+    </section>
+
+    <div id="workspace-shell" class="saas-shell" hidden>
+        <aside>
+            <button id="mobile-menu-toggle" type="button" class="secondary mobile-menu-btn" aria-expanded="false" aria-controls="saas-sidebar">
+                Workspace menu
+            </button>
+            <div id="saas-sidebar" class="saas-sidebar"></div>
+        </aside>
+
+        <div class="saas-main section-stack">
+            <section class="page-hero">
+                <div>
+                    <p class="kicker">Rental operations &amp; schedule</p>
+                    <h1 id="workspace-heading">Booking Management</h1>
+                    <p class="subtitle">Review student rental requests, verify live hardware capacity, inspect IST schedule availability, and resolve stock conflicts.</p>
+                </div>
+                <div class="hero-actions">
+                    <a class="secondary button-link" href="#sec-conflicts">Conflicts</a>
+                    <a class="secondary button-link" href="#sec-calendar">Calendar</a>
+                    <a class="secondary button-link" href="/owner-waitlist.html">Waitlist Queue</a>
+                    <button type="button" class="primary" id="refresh-all-btn">Refresh Workspace</button>
+                </div>
+            </section>
+
+            <div id="conflict-banner" class="conflict-banner" role="alert" hidden></div>
+
+            <div id="owner-booking-kpis" class="owner-kpis" aria-live="polite">
+                <article class="kpi-card"><span class="kpi-label">Total requests</span><span class="kpi-value" id="kpi-total">—</span><span class="kpi-sub">All-time owner bookings</span></article>
+                <article class="kpi-card"><span class="kpi-label">Pending approval</span><span class="kpi-value" id="kpi-pending">—</span><span class="kpi-sub" id="kpi-pending-value">—</span></article>
+                <article class="kpi-card"><span class="kpi-label">Confirmed</span><span class="kpi-value" id="kpi-confirmed">—</span><span class="kpi-sub" id="kpi-confirmed-value">—</span></article>
+                <article class="kpi-card"><span class="kpi-label">Cancelled</span><span class="kpi-value" id="kpi-cancelled">—</span><span class="kpi-sub">Student or owner cancelled</span></article>
+                <article class="kpi-card"><span class="kpi-label">Rejected</span><span class="kpi-value" id="kpi-rejected">—</span><span class="kpi-sub">Declined by owner</span></article>
+                <article class="kpi-card"><span class="kpi-label">Expired</span><span class="kpi-value" id="kpi-expired">—</span><span class="kpi-sub">Timed-out pending</span></article>
+                <article class="kpi-card"><span class="kpi-label">Waitlist demand</span><span class="kpi-value" id="kpi-waitlist">—</span><span class="kpi-sub"><a href="/owner-waitlist.html">Open FIFO queue</a></span></article>
+                <article class="kpi-card"><span class="kpi-label">Availability conflicts</span><span class="kpi-value" id="kpi-conflicts">—</span><span class="kpi-sub" id="kpi-conflicts-sub">Confirmed vs pending</span></article>
+            </div>
+
+            <!-- Section: Availability Conflict Management -->
+            <section id="sec-conflicts" class="panel">
+                <div class="section-head">
+                    <div>
+                        <p class="kicker">Capacity &amp; safety checks</p>
+                        <h2>Availability Conflict Management</h2>
+                    </div>
+                    <span class="badge badge-slate" id="conflicts-badge">Checking…</span>
+                </div>
+                <p class="metadata">Confirmed shortfalls happen when damaged units, bench maintenance, or stock edits drop healthy supply below approved bookings. Confirmed reservations are never silently cancelled.</p>
+                <div id="conflicts-container" class="conflict-stack" aria-live="polite"></div>
+            </section>
+
+            <!-- Section: Incoming Booking Requests -->
+            <section id="sec-requests" class="panel">
+                <div class="section-head">
+                    <div>
+                        <p class="kicker">Student rental queue</p>
+                        <h2>Incoming Booking Requests</h2>
+                    </div>
+                    <button type="button" class="secondary btn-sm" id="ob-refresh">Refresh requests</button>
+                </div>
+
+                <div class="toolbar">
+                    <label class="field" for="ob-search">Search reference, equipment, or student
+                        <input id="ob-search" type="search" maxlength="120" placeholder="e.g. PP-20261204, Rover, Aditi…">
+                    </label>
+                    <label class="field" for="ob-status">Status
+                        <select id="ob-status">
+                            <option value="">All statuses</option>
+                            <option value="PENDING">Pending approval</option>
+                            <option value="CONFIRMED">Confirmed</option>
+                            <option value="ISSUED">Issued</option>
+                            <option value="RETURNED">Returned</option>
+                            <option value="CANCELLED">Cancelled</option>
+                            <option value="REJECTED">Rejected</option>
+                            <option value="EXPIRED">Expired</option>
+                        </select>
+                    </label>
+                    <label class="field" for="ob-equipment">Equipment
+                        <select id="ob-equipment">
+                            <option value="">All equipment</option>
+                        </select>
+                    </label>
+                    <label class="field" for="ob-from">Pickup from
+                        <input id="ob-from" type="date">
+                    </label>
+                    <label class="field" for="ob-to">Return to
+                        <input id="ob-to" type="date">
+                    </label>
+                    <label class="field" for="ob-sort">Sort
+                        <select id="ob-sort">
+                            <option value="newest">Newest requested</option>
+                            <option value="startDateAsc">Pickup date (earliest)</option>
+                            <option value="startDateDesc">Pickup date (latest)</option>
+                        </select>
+                    </label>
+                    <button type="button" class="secondary btn-sm" id="ob-reset">Clear filters</button>
+                </div>
+
+                <p id="ob-filter-error" class="notice error" hidden></p>
+                <div id="ob-list" class="booking-list" aria-live="polite"></div>
+
+                <div class="pagination">
+                    <button type="button" class="secondary" id="ob-prev" disabled>Previous</button>
+                    <span id="ob-page-info" class="metadata">Page 1 of 1</span>
+                    <button type="button" class="secondary" id="ob-next" disabled>Next</button>
+                </div>
+            </section>
+
+            <!-- Section: Reservation Calendar -->
+            <section id="sec-calendar" class="panel">
+                <div class="section-head">
+                    <div>
+                        <p class="kicker">Monthly capacity schedule</p>
+                        <h2>Rental Reservation Calendar</h2>
+                    </div>
+                    <span class="tz-chip" id="cal-timezone">Asia/Kolkata · Start inclusive, Return exclusive</span>
+                </div>
+
+                <div class="calendar-bar">
+                    <div class="calendar-nav">
+                        <button type="button" class="secondary btn-sm" id="cal-prev" aria-label="Previous month">← Prev</button>
+                        <strong id="cal-month-label" style="min-width:150px;text-align:center;">—</strong>
+                        <button type="button" class="secondary btn-sm" id="cal-next" aria-label="Next month">Next →</button>
+                        <button type="button" class="secondary btn-sm" id="cal-today">This month (IST)</button>
+                    </div>
+                    <label class="field" for="cal-equipment" style="min-width:220px;margin:0;">Filter equipment
+                        <select id="cal-equipment">
+                            <option value="">All owner equipment</option>
+                        </select>
+                    </label>
+                </div>
+
+                <div class="calendar-legend" aria-label="Calendar status legend">
+                    <span class="legend-item"><span class="legend-swatch confirmed"></span>Confirmed / Issued (locks physical capacity)</span>
+                    <span class="legend-item"><span class="legend-swatch pending"></span>Pending request (does NOT hold capacity)</span>
+                    <span class="legend-item"><span class="legend-swatch conflict"></span>Capacity shortfall / conflict</span>
+                    <span class="legend-item"><span class="legend-swatch today"></span>Today (IST)</span>
+                </div>
+
+                <div id="cal-grid" class="calendar-grid" role="grid" aria-label="Monthly equipment rental calendar"></div>
+                <div id="cal-day-detail" class="day-detail-panel" aria-live="polite"></div>
+            </section>
+        </div>
+    </div>
+</main>
+
+<!-- Pre-Approval Availability & Confirmation Dialog -->
+<dialog id="approve-dialog" class="pp-dialog" aria-labelledby="approve-dialog-title">
+    <h2 id="approve-dialog-title">Review &amp; approve booking request</h2>
+    <p id="approve-summary" class="metadata"></p>
+    <div id="approve-avail-box" class="avail-box loading" role="status">Checking live hardware availability…</div>
+    <dl id="approve-stats" class="meta-grid" style="margin:.75rem 0;"></dl>
+    <label class="field" for="approve-note">Owner note (optional)
+        <textarea id="approve-note" rows="2" maxlength="500" placeholder="Optional pickup instructions or verification remark…"></textarea>
+    </label>
+    <p id="approve-error" class="dialog-error" hidden></p>
+    <div class="dialog-actions">
+        <button type="button" class="secondary" data-close-modal>Cancel</button>
+        <button type="button" class="primary" id="approve-confirm-btn" disabled>Confirm &amp; Approve</button>
+    </div>
+</dialog>
+
+<!-- Rejection Dialog (mandatory reason) -->
+<dialog id="reject-dialog" class="pp-dialog" aria-labelledby="reject-dialog-title">
+    <h2 id="reject-dialog-title">Reject pending request</h2>
+    <p id="reject-summary" class="metadata"></p>
+    <label class="field" for="reject-reason">Rejection reason (required, min 3 characters)
+        <textarea id="reject-reason" rows="3" maxlength="500" required placeholder="Explain why this request cannot be fulfilled (e.g. overlapping confirmed project or lab maintenance)…"></textarea>
+    </label>
+    <p id="reject-error" class="dialog-error" hidden></p>
+    <div class="dialog-actions">
+        <button type="button" class="secondary" data-close-modal>Back</button>
+        <button type="button" class="btn-danger" id="reject-confirm-btn">Reject Booking</button>
+    </div>
+</dialog>
+
+<!-- Owner Cancellation Dialog (mandatory reason) -->
+<dialog id="cancel-dialog" class="pp-dialog" aria-labelledby="cancel-dialog-title">
+    <h2 id="cancel-dialog-title">Cancel booking</h2>
+    <p id="cancel-summary" class="metadata"></p>
+    <p id="cancel-impact-note" class="avail-box warn"></p>
+    <label class="field" for="cancel-reason">Cancellation reason (required, min 3 characters)
+        <textarea id="cancel-reason" rows="3" maxlength="500" required placeholder="Provide an official reason for the student and audit trail…"></textarea>
+    </label>
+    <p id="cancel-error" class="dialog-error" hidden></p>
+    <div class="dialog-actions">
+        <button type="button" class="secondary" data-close-modal>Keep Booking</button>
+        <button type="button" class="btn-danger" id="cancel-confirm-btn">Confirm Cancellation</button>
+    </div>
+</dialog>
+
+<!-- Booking Inspection Dialog -->
+<dialog id="detail-dialog" class="pp-dialog" aria-labelledby="detail-dialog-title">
+    <h2 id="detail-dialog-title">Booking inspection</h2>
+    <div id="detail-body"></div>
+    <div class="dialog-actions">
+        <button type="button" class="primary" data-close-modal>Close</button>
+    </div>
+</dialog>
+
+<script type="module" src="/js/owner-bookings.js"></script>
+</body>
+</html>

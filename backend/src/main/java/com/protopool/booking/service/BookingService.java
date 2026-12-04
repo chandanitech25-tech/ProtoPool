@@ -6,8 +6,13 @@ import com.protopool.booking.dto.BookingDtos.BookingConflictView;
 import com.protopool.booking.dto.BookingDtos.BookingPageResponse;
 import com.protopool.booking.dto.BookingDtos.BookingResponse;
 import com.protopool.booking.dto.BookingDtos.CancelBookingRequest;
+import com.protopool.booking.dto.BookingDtos.ConflictSeverity;
 import com.protopool.booking.dto.BookingDtos.CreateBookingRequest;
 import com.protopool.booking.dto.BookingDtos.OwnerBookingSummaryResponse;
+import com.protopool.booking.dto.BookingDtos.OwnerCalendarEquipmentCapacity;
+import com.protopool.booking.dto.BookingDtos.OwnerCalendarResponse;
+import com.protopool.booking.dto.BookingDtos.OwnerConflictAlert;
+import com.protopool.booking.dto.BookingDtos.OwnerConflictReportResponse;
 import com.protopool.booking.dto.BookingDtos.RejectBookingRequest;
 import com.protopool.booking.dto.BookingDtos.RentalQuoteResponse;
 import com.protopool.booking.model.Booking;
@@ -51,12 +56,15 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -418,6 +426,283 @@ public class BookingService {
     }
 
     @Transactional(readOnly = true)
+    public OwnerConflictReportResponse getOwnerConflictReport(String ownerEmail) {
+        User owner = requireVerifiedOwnerOrClubAdmin(ownerEmail);
+        LocalDate today = availabilityService.currentBusinessDate();
+        Instant now = clock.instant();
+        List<OwnerConflictAlert> alerts = new ArrayList<>();
+
+        List<Booking> upcomingConfirmed = bookingRepository.findUpcomingConfirmedByOwnerId(owner.getId(), today);
+        if (!upcomingConfirmed.isEmpty()) {
+            Map<Long, List<Booking>> confirmedByEquip = upcomingConfirmed.stream()
+                    .collect(Collectors.groupingBy(b -> b.getEquipment().getId()));
+            for (Map.Entry<Long, List<Booking>> entry : confirmedByEquip.entrySet()) {
+                Long eqId = entry.getKey();
+                List<Booking> list = entry.getValue();
+                EquipmentListing listing = list.get(0).getEquipment();
+                EquipmentInventory inv = inventoryRepository.findById(eqId).orElse(null);
+                int workingCapacity = resolveWorkingCapacity(listing, inv);
+
+                LocalDate minStart = list.stream().map(Booking::getStartDate).min(LocalDate::compareTo).orElse(today);
+                LocalDate maxEnd = list.stream().map(Booking::getEndDate).max(LocalDate::compareTo).orElse(today.plusDays(1));
+                List<Booking> commitments = bookingRepository.findRelevantCapacityBookings(
+                        eqId, CAPACITY_STATUSES, minStart, maxEnd, today);
+                List<AvailabilityCalculator.IntervalDemand> demands = commitments.stream()
+                        .map(b -> new AvailabilityCalculator.IntervalDemand(
+                                b.getStartDate(), b.getEndDate(), b.getRequestedQuantity(), b.getStatus()))
+                        .toList();
+
+                long issuedInBookings = bookingRepository.sumIssuedQuantityByEquipmentId(eqId);
+                int untrackedIssued = inv != null ? (int) Math.max(0L, inv.getIssuedQuantity() - issuedInBookings) : 0;
+                int effectiveCapacity = Math.max(0, workingCapacity - untrackedIssued);
+
+                for (Booking b : list) {
+                    AvailabilityCalculator.SweepResult sweep = AvailabilityCalculator.computePeakDemand(
+                            demands, b.getStartDate(), b.getEndDate(), today);
+                    int shortfall = sweep.peakConcurrent() - effectiveCapacity;
+                    if (shortfall > 0) {
+                        List<String> causes = classifyConflictCauses(listing, inv, sweep, untrackedIssued, false);
+                        alerts.add(new OwnerConflictAlert(
+                                ConflictSeverity.CONFIRMED_SHORTFALL,
+                                b.getId(),
+                                b.getBookingReference(),
+                                eqId,
+                                listing.getName(),
+                                b.getStudent().getId(),
+                                b.getStudent().getFullName(),
+                                b.getStudent().getInstitutionName(),
+                                b.getStartDate(),
+                                b.getEndDate(),
+                                b.getRequestedQuantity(),
+                                b.getStatus(),
+                                b.getVersion(),
+                                effectiveCapacity,
+                                listing.getQuantity(),
+                                inv != null ? inv.getDamagedQuantity() : 0,
+                                inv != null ? inv.getMaintenanceQuantity() : 0,
+                                inv != null ? inv.getRetiredQuantity() : 0,
+                                sweep.peakConcurrent(),
+                                Math.max(0, effectiveCapacity - sweep.peakConcurrent()),
+                                shortfall,
+                                sweep.confirmedOverlappingCount(),
+                                sweep.issuedOverlappingCount(),
+                                causes,
+                                "Confirmed reservation exceeds healthy available capacity by "
+                                        + shortfall + " unit(s)."
+                        ));
+                    }
+                }
+            }
+        }
+
+        List<Booking> upcomingPending = bookingRepository.findUpcomingPendingByOwnerId(owner.getId(), today);
+        for (Booking b : upcomingPending) {
+            if (isPendingExpired(b, now)) {
+                continue;
+            }
+            EquipmentListing listing = b.getEquipment();
+            EquipmentInventory inv = inventoryRepository.findById(listing.getId()).orElse(null);
+            AvailabilityResponse avail = availabilityService.computeAvailability(
+                    listing, b.getStartDate(), b.getEndDate(), b.getRequestedQuantity(), today);
+            boolean inactive = listing.getStatus() != EquipmentListing.Status.ACTIVE;
+            if (inactive || !avail.fulfillable()) {
+                int shortfall = Math.max(0, b.getRequestedQuantity() - avail.availableQuantity());
+                Set<String> causeSet = new LinkedHashSet<>();
+                if (inactive) {
+                    causeSet.add("INACTIVE_LISTING");
+                }
+                if (avail.overlappingConfirmedCount() + avail.overlappingIssuedCount() > 0) {
+                    causeSet.add("OVERLAPPING_CONFIRMED");
+                }
+                if (avail.damagedQuantity() > 0) {
+                    causeSet.add("DAMAGED_EQUIPMENT");
+                }
+                if (avail.maintenanceQuantity() > 0) {
+                    causeSet.add("UNDER_MAINTENANCE");
+                }
+                if (avail.retiredQuantity() > 0) {
+                    causeSet.add("RETIRED_UNITS");
+                }
+                if (avail.overdueIssuedQuantity() > 0) {
+                    causeSet.add("OVERDUE_ISSUED");
+                }
+                if (avail.untrackedIssuedQuantity() > 0) {
+                    causeSet.add("UNTRACKED_ISSUED");
+                }
+                if (causeSet.isEmpty() || !avail.fulfillable()) {
+                    causeSet.add("INSUFFICIENT_CAPACITY");
+                }
+                String summary = inactive
+                        ? "Equipment listing is INACTIVE and cannot be approved while inactive."
+                        : "Pending request requires " + b.getRequestedQuantity()
+                        + " unit(s), but only " + avail.availableQuantity() + " healthy unit(s) remain open.";
+
+                alerts.add(new OwnerConflictAlert(
+                        ConflictSeverity.PENDING_CAPACITY_BLOCK,
+                        b.getId(),
+                        b.getBookingReference(),
+                        listing.getId(),
+                        listing.getName(),
+                        b.getStudent().getId(),
+                        b.getStudent().getFullName(),
+                        b.getStudent().getInstitutionName(),
+                        b.getStartDate(),
+                        b.getEndDate(),
+                        b.getRequestedQuantity(),
+                        b.getStatus(),
+                        b.getVersion(),
+                        avail.workingCapacity(),
+                        listing.getQuantity(),
+                        inv != null ? inv.getDamagedQuantity() : avail.damagedQuantity(),
+                        inv != null ? inv.getMaintenanceQuantity() : avail.maintenanceQuantity(),
+                        inv != null ? inv.getRetiredQuantity() : avail.retiredQuantity(),
+                        avail.peakConcurrentReservedQuantity(),
+                        avail.availableQuantity(),
+                        shortfall,
+                        avail.overlappingConfirmedCount(),
+                        avail.overlappingIssuedCount(),
+                        List.copyOf(causeSet),
+                        summary
+                ));
+            }
+        }
+
+        long confirmedCount = alerts.stream()
+                .filter(a -> a.severity() == ConflictSeverity.CONFIRMED_SHORTFALL)
+                .count();
+        long pendingBlockedCount = alerts.stream()
+                .filter(a -> a.severity() == ConflictSeverity.PENDING_CAPACITY_BLOCK)
+                .count();
+        return new OwnerConflictReportResponse(confirmedCount, pendingBlockedCount, alerts);
+    }
+
+    @Transactional(readOnly = true)
+    public OwnerCalendarResponse getOwnerCalendar(
+            String ownerEmail,
+            LocalDate fromDate,
+            LocalDate toDate,
+            Long equipmentId
+    ) {
+        User owner = requireVerifiedOwnerOrClubAdmin(ownerEmail);
+        LocalDate today = availabilityService.currentBusinessDate();
+        LocalDate from = fromDate != null ? fromDate : today.withDayOfMonth(1);
+        LocalDate to = toDate != null ? toDate : from.plusMonths(1);
+        if (!to.isAfter(from)) {
+            throw new BadRequestException("Calendar to date must be strictly after from date.");
+        }
+        if (ChronoUnit.DAYS.between(from, to) > 62) {
+            throw new BadRequestException("Calendar range cannot exceed 62 days per query.");
+        }
+
+        List<EquipmentListing> ownerListings;
+        if (equipmentId != null) {
+            if (equipmentId < 1) {
+                throw new BadRequestException("equipmentId must be positive.");
+            }
+            List<EquipmentListing> match = entityManager.createQuery(
+                            "SELECT e FROM EquipmentListing e WHERE e.id = :id AND e.owner.id = :ownerId",
+                            EquipmentListing.class
+                    )
+                    .setParameter("id", equipmentId)
+                    .setParameter("ownerId", owner.getId())
+                    .getResultList();
+            if (match.isEmpty()) {
+                throw new ResourceNotFoundException("Equipment listing not found.");
+            }
+            ownerListings = match;
+        } else {
+            ownerListings = entityManager.createQuery(
+                            "SELECT e FROM EquipmentListing e WHERE e.owner.id = :ownerId ORDER BY e.id DESC",
+                            EquipmentListing.class
+                    )
+                    .setParameter("ownerId", owner.getId())
+                    .getResultList();
+        }
+
+        List<Booking> rawBookings = bookingRepository.findOwnerCalendarBookings(
+                owner.getId(), equipmentId, ACTIVE_REQUEST_STATUSES, from, to);
+        List<Long> bookingIds = rawBookings.stream().map(Booking::getId).toList();
+        Map<Long, List<BookingItem>> itemsByBookingId = bookingIds.isEmpty()
+                ? Map.of()
+                : bookingItemRepository.findByBookingIdInOrderByBookingIdAscIdAsc(bookingIds)
+                        .stream()
+                        .collect(Collectors.groupingBy(item -> item.getBooking().getId()));
+
+        List<BookingResponse> mappedBookings = rawBookings.stream()
+                .map(b -> {
+                    int shortfall = b.getStatus() == BookingStatus.CONFIRMED ? computeConfirmedShortfall(b) : 0;
+                    return BookingResponse.from(
+                            b, itemsByBookingId.getOrDefault(b.getId(), List.of()), shortfall > 0, shortfall);
+                })
+                .toList();
+
+        List<Long> eqIds = ownerListings.stream().map(EquipmentListing::getId).toList();
+        Map<Long, EquipmentInventory> invById = eqIds.isEmpty()
+                ? Map.of()
+                : inventoryRepository.findAllById(eqIds).stream()
+                        .collect(Collectors.toMap(EquipmentInventory::getEquipmentId, i -> i));
+
+        List<OwnerCalendarEquipmentCapacity> capacities = ownerListings.stream()
+                .map(listing -> {
+                    EquipmentInventory inv = invById.get(listing.getId());
+                    int working = resolveWorkingCapacity(listing, inv);
+                    return new OwnerCalendarEquipmentCapacity(
+                            listing.getId(),
+                            listing.getName(),
+                            listing.getStatus().name(),
+                            listing.getQuantity(),
+                            working,
+                            inv != null ? inv.getDamagedQuantity() : 0,
+                            inv != null ? inv.getMaintenanceQuantity() : 0,
+                            inv != null ? inv.getRetiredQuantity() : 0
+                    );
+                })
+                .toList();
+
+        return new OwnerCalendarResponse(
+                availabilityService.getBusinessZone().getId(),
+                from,
+                to,
+                mappedBookings,
+                capacities
+        );
+    }
+
+    private List<String> classifyConflictCauses(
+            EquipmentListing listing,
+            EquipmentInventory inv,
+            AvailabilityCalculator.SweepResult sweep,
+            int untrackedIssued,
+            boolean isPending
+    ) {
+        Set<String> causes = new LinkedHashSet<>();
+        if (listing.getStatus() != EquipmentListing.Status.ACTIVE) {
+            causes.add("INACTIVE_LISTING");
+        }
+        if (inv != null) {
+            if (inv.getDamagedQuantity() > 0) causes.add("DAMAGED_EQUIPMENT");
+            if (inv.getMaintenanceQuantity() > 0) causes.add("UNDER_MAINTENANCE");
+            if (inv.getRetiredQuantity() > 0) causes.add("RETIRED_UNITS");
+        }
+        if (sweep.overdueIssuedQuantity() > 0) {
+            causes.add("OVERDUE_ISSUED");
+        }
+        if (untrackedIssued > 0) {
+            causes.add("UNTRACKED_ISSUED");
+        }
+        int distinctCommitments = sweep.confirmedOverlappingCount() + sweep.issuedOverlappingCount();
+        if (distinctCommitments > (isPending ? 0 : 1)) {
+            causes.add("OVERLAPPING_CONFIRMED");
+        }
+        if (causes.isEmpty()) {
+            causes.add(isPending ? "INSUFFICIENT_CAPACITY" : "STOCK_REDUCTION");
+        } else if (!isPending && !causes.contains("DAMAGED_EQUIPMENT") && !causes.contains("UNDER_MAINTENANCE")) {
+            causes.add("STOCK_REDUCTION");
+        }
+        return List.copyOf(causes);
+    }
+
+    @Transactional(readOnly = true)
     public BookingResponse getBookingById(Long bookingId, String viewerEmail) {
         if (bookingId == null || bookingId < 1) {
             throw new BadRequestException("Booking id must be positive.");
@@ -703,8 +988,9 @@ public class BookingService {
         if (!booking.getEndDate().isAfter(today)) {
             return 0;
         }
+        LocalDate effectiveStart = booking.getStartDate().isBefore(today) ? today : booking.getStartDate();
         AvailabilityResponse avail = availabilityService.computeAvailability(
-                booking.getEquipment(), booking.getStartDate(), booking.getEndDate(), 1, today);
+                booking.getEquipment(), effectiveStart, booking.getEndDate(), 1, today);
         int effectiveCapacity = Math.max(0, avail.workingCapacity() - avail.untrackedIssuedQuantity());
         return Math.max(0, avail.peakConcurrentReservedQuantity() - effectiveCapacity);
     }

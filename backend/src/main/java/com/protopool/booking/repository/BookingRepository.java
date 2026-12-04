@@ -74,6 +74,38 @@ public interface BookingRepository extends JpaRepository<Booking, Long>, JpaSpec
             @Param("today") LocalDate today
     );
 
+    @EntityGraph(attributePaths = {"student", "owner", "equipment", "equipment.category"})
+    @Query("""
+            SELECT b FROM Booking b
+            WHERE b.owner.id = :ownerId
+              AND b.status = com.protopool.booking.model.BookingStatus.PENDING
+              AND b.startDate >= :today
+              AND b.endDate > :today
+            ORDER BY b.startDate ASC, b.id ASC
+            """)
+    List<Booking> findUpcomingPendingByOwnerId(
+            @Param("ownerId") Long ownerId,
+            @Param("today") LocalDate today
+    );
+
+    @EntityGraph(attributePaths = {"student", "owner", "equipment", "equipment.category"})
+    @Query("""
+            SELECT b FROM Booking b
+            WHERE b.owner.id = :ownerId
+              AND (:equipmentId IS NULL OR b.equipment.id = :equipmentId)
+              AND b.status IN :statuses
+              AND b.startDate < :toDate
+              AND b.endDate > :fromDate
+            ORDER BY b.startDate ASC, b.id ASC
+            """)
+    List<Booking> findOwnerCalendarBookings(
+            @Param("ownerId") Long ownerId,
+            @Param("equipmentId") Long equipmentId,
+            @Param("statuses") Collection<BookingStatus> statuses,
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate
+    );
+
     @Override
     @EntityGraph(attributePaths = {"student", "owner", "equipment", "equipment.category"})
     Page<Booking> findAll(Specification<Booking> spec, Pageable pageable);

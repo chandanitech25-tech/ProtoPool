@@ -417,7 +417,7 @@ test("verified owner inventory workspace, serialized assets, maintenance lifecyc
 
     // Open Inventory Overview dashboard and check real KPI values
     await owner.goto("/dashboard.html");
-    await owner.getByRole("link", {name: "Open inventory dashboard"}).click();
+    await owner.getByRole("link", {name: "Inventory Management"}).click();
     await owner.waitForURL("**/inventory.html#overview");
     await hasText(owner, "#kpi-grid", "Total active units");
     await hasText(owner, "#kpi-grid", "Read-only");
@@ -790,4 +790,251 @@ test("student booking, live availability, quotation, waitlist FIFO, conversion, 
 
     assert.deepEqual(s1Console, [], "Unexpected student UI console/page errors: " + s1Console.join("; "));
     assert.deepEqual(s1Failed, [], "Unexpected student UI HTTP >=400 responses: " + s1Failed.join("; "));
+});
+
+test("owner booking management, approval, rejection, cancellation, 409 conflicts, calendar, waitlist, RBAC and responsive layouts", async t => {
+    // 1. Register unverified Owner A, Owner B, Student 1, Student 2
+    const ownerA = await tab(t);
+    const ownerB = await tab(t);
+    const admin = await tab(t);
+    const s1 = await tab(t);
+    const s2 = await tab(t);
+
+    const ownerConsole = [];
+    const ownerFailed = [];
+    let allowExpectedOwnerHttp = false;
+    ownerA.on("console", msg => {
+        if (msg.type() === "error" && !allowExpectedOwnerHttp) ownerConsole.push(msg.text());
+    });
+    ownerA.on("pageerror", err => ownerConsole.push(err.message));
+    ownerA.on("response", res => {
+        if (res.status() >= 400 && !allowExpectedOwnerHttp) ownerFailed.push(`${res.status()} ${res.url()}`);
+    });
+
+    await register(ownerA, "OWNER", "ob-owner-a@example.test");
+    await hasText(ownerA, "#title", "Equipment owner dashboard");
+
+    // 2. Unverified owner is blocked from privileged owner booking & waitlist pages
+    await ownerA.goto("/owner-bookings.html");
+    await hasText(ownerA, "#restricted", "Verified custodian access required");
+    await ownerA.goto("/owner-waitlist.html");
+    await hasText(ownerA, "#restricted", "Verified custodian access required");
+
+    // 3. Approve Owner A and Owner B via admin
+    await apply(ownerA, "Owner A Robotics Lab");
+    await register(ownerB, "OWNER", "ob-owner-b@example.test");
+    await hasText(ownerB, "#title", "Equipment owner dashboard");
+    await apply(ownerB, "Owner B Vision Lab");
+
+    await login(admin, adminEmail);
+    await hasText(admin, "#title", "Platform admin dashboard");
+    await admin.locator("#queue article").filter({hasText: "Owner A Robotics Lab"})
+        .getByRole("button", {name: "Approve request"}).click();
+    await hasText(admin, "#queue-notice", "Request approved");
+    await admin.locator("#queue article").filter({hasText: "Owner B Vision Lab"})
+        .getByRole("button", {name: "Approve request"}).click();
+    await hasText(admin, "#queue-notice", "Request approved");
+
+    // 4. Verified Owner A dashboard shows all operational & booking navigation links
+    await ownerA.goto("/dashboard.html");
+    for (const label of ["Booking Requests", "Reservation Calendar", "Waitlist Management", "Inventory Management", "Maintenance", "My Equipment", "Profile"]) {
+        await hasText(ownerA, "#owner-inventory", label);
+    }
+
+    // Publish 1-unit equipment under Owner A (400/day, 800 deposit)
+    await ownerA.goto("/my-equipment.html#new");
+    await ownerA.getByLabel("Equipment name").fill("Autonomous LiDAR Rig");
+    await ownerA.locator('select[name="categoryId"]').selectOption({index: 1});
+    await ownerA.getByLabel("Description", {exact: true}).fill("360 degree planar robotics LiDAR module.");
+    await ownerA.getByLabel("Pickup location or institution").fill("Lab Block C-204");
+    await ownerA.getByLabel("Quantity", {exact: true}).fill("1");
+    await ownerA.locator('input[name="dailyRate"]').fill("400");
+    await ownerA.locator('input[name="deposit"]').fill("800");
+    await ownerA.locator("#save").click();
+    await hasText(ownerA, "#list", "Autonomous LiDAR Rig");
+
+    await ownerA.goto("/marketplace.html?q=Autonomous+LiDAR+Rig");
+    const eqHref = await ownerA.locator("#results .equipment-card").filter({hasText: "Autonomous LiDAR Rig"})
+        .locator("a").first().getAttribute("href");
+    const eqId = Number(new URL(eqHref, base).searchParams.get("id"));
+
+    // 5. Register Student 1 & Student 2 -> Student 1 restricted from owner booking & waitlist pages
+    await register(s1, "STUDENT", "ob-s1@example.test");
+    await hasText(s1, "#title", "Student dashboard");
+    await s1.goto("/owner-bookings.html");
+    await hasText(s1, "#restricted", "Verified custodian access required");
+    await s1.goto("/owner-waitlist.html");
+    await hasText(s1, "#restricted", "Verified custodian access required");
+    await register(s2, "STUDENT", "ob-s2@example.test");
+    await hasText(s2, "#title", "Student dashboard");
+
+    // 6. Create real bookings (2 overlapping + 7 additional sequential windows => 9 total for pagination!) + 1 waitlist entry
+    const dayOffset = n => {
+        const d = new Date();
+        d.setUTCDate(d.getUTCDate() + n);
+        return d.toISOString().slice(0, 10);
+    };
+    const overlapStart = dayOffset(2);
+    const overlapEnd = dayOffset(5);
+
+    // Booking 1 (overlapping) with XSS-like purpose string to confirm safe escaping
+    await s1.evaluate(async ({id, s, e}) => {
+        const {api} = await import("/js/api.js");
+        await api("/api/v1/bookings", "POST", {
+            equipmentId: id, startDate: s, endDate: e, requestedQuantity: 1,
+            purposeNotes: "<img src=x onerror=window.__xss=1> SLAM mapping sprint"
+        });
+    }, {id: eqId, s: overlapStart, e: overlapEnd});
+
+    // Booking 2 (overlapping) from Student 2
+    await s2.evaluate(async ({id, s, e}) => {
+        const {api} = await import("/js/api.js");
+        await api("/api/v1/bookings", "POST", {
+            equipmentId: id, startDate: s, endDate: e, requestedQuantity: 1,
+            purposeNotes: "Autonomous path planning benchmark"
+        });
+    }, {id: eqId, s: overlapStart, e: overlapEnd});
+
+    // 7 more sequential bookings by Student 1 across later non-overlapping dates (total 9 bookings -> tests pagination!)
+    await s1.evaluate(async ({id, offsets}) => {
+        const {api} = await import("/js/api.js");
+        for (const off of offsets) {
+            const ds = new Date();
+            ds.setUTCDate(ds.getUTCDate() + off);
+            const de = new Date();
+            de.setUTCDate(de.getUTCDate() + off + 2);
+            await api("/api/v1/bookings", "POST", {
+                equipmentId: id,
+                startDate: ds.toISOString().slice(0, 10),
+                endDate: de.toISOString().slice(0, 10),
+                requestedQuantity: 1,
+                purposeNotes: `Lab session +${off}`
+            });
+        }
+    }, {id: eqId, offsets: [10, 13, 16, 19, 22, 25, 28]});
+
+    // 7. Cross-owner isolation: Owner B sees zero of Owner A's bookings
+    await ownerB.goto("/owner-bookings.html");
+    await hasText(ownerB, "#kpi-total", "0");
+    await hasText(ownerB, "#ob-list", "No matching booking requests");
+
+    // 8. Owner A loads booking dashboard -> verifies KPIs, incoming request rendering, XSS safety, and pagination
+    await ownerA.goto("/owner-bookings.html");
+    await hasText(ownerA, "#kpi-total", "9");
+    await hasText(ownerA, "#kpi-pending", "9");
+    await hasText(ownerA, "#ob-page-info", "Page 1 of 2");
+    assert.equal(await ownerA.evaluate(() => Boolean(window.__xss)), false);
+
+    // Navigate to Page 2 and back to Page 1
+    await ownerA.locator("#ob-next").click();
+    await hasText(ownerA, "#ob-page-info", "Page 2 of 2");
+    await ownerA.locator("#ob-prev").click();
+    await hasText(ownerA, "#ob-page-info", "Page 1 of 2");
+
+    // Filter by earliest start date so the 2 overlapping requests appear cleanly
+    await ownerA.locator("#ob-sort").selectOption("startDateAsc");
+    await hasText(ownerA, "#ob-list", "SLAM mapping sprint");
+
+    // 9. Concurrent approval conflict (409) & Overlap handling:
+    // Open second tab BEFORE approval and open Booking 2's pre-approval modal while capacity still looks free
+    const ownerTab2 = await tab(t);
+    await login(ownerTab2, "ob-owner-a@example.test");
+    await hasText(ownerTab2, "#title", "Equipment owner dashboard");
+    await ownerTab2.goto("/owner-bookings.html");
+    await ownerTab2.locator("#ob-sort").selectOption("startDateAsc");
+    const card2Tab2 = ownerTab2.locator("#ob-list article").filter({hasText: "Autonomous path planning benchmark"});
+    await card2Tab2.waitFor();
+    await card2Tab2.getByRole("button", {name: "Review & Approve"}).click();
+    await hasText(ownerTab2, "#approve-avail-box", "Capacity verified");
+
+    // In Tab 1, approve Booking 1 cleanly (with explicit pre-approval availability check & confirmation)
+    const card1Tab1 = ownerA.locator("#ob-list article").filter({hasText: "SLAM mapping sprint"});
+    await card1Tab1.getByRole("button", {name: "Review & Approve"}).click();
+    await hasText(ownerA, "#approve-avail-box", "Capacity verified");
+    await ownerA.locator("#approve-confirm-btn").click();
+    await hasText(ownerA, "#kpi-confirmed", "1");
+    await hasText(ownerA, "#notice", "Confirmed");
+
+    // Tab 2 clicks stale Confirm & Approve on overlapping Booking 2 -> receives HTTP 409 & reload banner (no auto-retry!)
+    await ownerTab2.locator("#approve-confirm-btn").click();
+    await hasText(ownerTab2, "#conflict-banner", "Concurrent update conflict (409)");
+    await ownerTab2.locator("#conflict-banner button", {hasText: "Reload latest state"}).click();
+    await hasText(ownerTab2, "#kpi-confirmed", "1");
+
+    // Owner A checks Conflict Management & rejects overlapping Booking 2 with mandatory reason validation
+    await hasText(ownerA, "#conflicts-container", "Pending Requests Blocked");
+    await ownerA.locator("#conflicts-container button", {hasText: "Review & Reject"}).first().click();
+    await ownerA.locator("#reject-reason").fill("no");
+    await ownerA.locator("#reject-confirm-btn").click();
+    await hasText(ownerA, "#reject-error", "minimum 3 characters");
+    await ownerA.locator("#reject-reason").fill("Overlaps already confirmed SLAM mapping sprint reservation.");
+    await ownerA.locator("#reject-confirm-btn").click();
+    await hasText(ownerA, "#kpi-rejected", "1");
+
+    // Student 2 joins FIFO waitlist for now-occupied window [overlapStart, overlapEnd)
+    await s2.goto(`/equipment.html?id=${eqId}`);
+    await s2.locator("#bk-start").fill(overlapStart);
+    await s2.locator("#bk-start").dispatchEvent("change");
+    await s2.locator("#bk-end").fill(overlapEnd);
+    await s2.locator("#bk-end").dispatchEvent("change");
+    await hasText(s2, "#bk-avail-box", "Insufficient capacity");
+    await s2.locator("#wl-join-btn").click();
+    await hasText(s2, "#bk-outcome", "FIFO position #1");
+
+    // 10. Reservation calendar accuracy: click overlapStart day on calendar -> shows confirmed booking capacity & schedule
+    await ownerA.locator(`#cal-grid button[data-date='${overlapStart}']`).click();
+    await hasText(ownerA, "#cal-day-detail", overlapStart);
+    await hasText(ownerA, "#cal-day-detail", "1/1 committed");
+    await hasText(ownerA, "#cal-day-detail", "Autonomous LiDAR Rig");
+
+    // Filter by equipment, date range, and status cleanly
+    await ownerA.locator("#ob-equipment").selectOption(String(eqId));
+    await ownerA.locator("#ob-from").fill(overlapStart);
+    await ownerA.locator("#ob-to").fill(overlapEnd);
+    await ownerA.locator("#ob-status").selectOption("CONFIRMED");
+    await hasText(ownerA, "#ob-list", "Confirmed");
+    await ownerA.locator("#ob-reset").click();
+    await hasText(ownerA, "#ob-page-info", "Page 1 of 2");
+
+    // 11. Owner Waitlist Management page: FIFO order, no emails exposed, read-only badge
+    await ownerA.goto("/owner-waitlist.html");
+    await hasText(ownerA, "#wl-kpi-waiting", "1");
+    await hasText(ownerA, "#owl-list", "FIFO #1");
+    await hasText(ownerA, "#owl-list", "Autonomous LiDAR Rig");
+    assert.equal((await ownerA.locator("#owl-list").textContent()).includes("ob-s2@example.test"), false);
+
+    // 12. Cancel CONFIRMED booking with mandatory reason -> frees slot, notifies FIFO waiter (#1 -> NOTIFIED), updates KPIs
+    await ownerA.goto("/owner-bookings.html");
+    await ownerA.locator("#ob-status").selectOption("CONFIRMED");
+    await ownerA.locator("#ob-list button[data-action='cancel']").first().click();
+    await ownerA.locator("#cancel-reason").fill("Hardware recalled for periodic IMU calibration.");
+    await ownerA.locator("#cancel-confirm-btn").click();
+    await hasText(ownerA, "#kpi-confirmed", "0");
+    await hasText(ownerA, "#kpi-cancelled", "1");
+
+    await ownerA.goto("/owner-waitlist.html");
+    await hasText(ownerA, "#wl-kpi-notified", "1");
+
+    // 13. Responsive layout check across 1280, 768, 390 + zero console/HTTP errors
+    for (const viewport of [
+        {width: 1280, height: 800},
+        {width: 768, height: 1024},
+        {width: 390, height: 844}
+    ]) {
+        await ownerA.setViewportSize(viewport);
+        for (const route of ["/owner-bookings.html", "/owner-waitlist.html", "/dashboard.html"]) {
+            await ownerA.goto(route);
+            await ownerA.waitForLoadState("networkidle");
+            const overflow = await ownerA.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+            assert.equal(overflow, false, `Horizontal overflow at ${viewport.width}px on ${route}`);
+        }
+    }
+
+    assert.deepEqual(ownerConsole, [], "Unexpected owner UI console/page errors: " + ownerConsole.join("; "));
+    assert.deepEqual(ownerFailed, [], "Unexpected owner UI HTTP >=400 responses: " + ownerFailed.join("; "));
+
+    // 14. Session expiry check on owner-bookings.html redirects to login?session=expired
+    await ownerA.context().clearCookies();
+    await ownerA.reload();
+    await ownerA.waitForURL("**/login.html?session=expired**");
 });

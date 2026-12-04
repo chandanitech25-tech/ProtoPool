@@ -109,11 +109,14 @@ export function wireModalReturnFocus(dialog) {
 }
 
 const SIDEBAR_ITEMS = [
-    {id: "overview", label: "Overview", href: "/inventory.html#overview"},
+    {id: "overview", label: "Inventory Overview", href: "/inventory.html#overview"},
     {id: "equipment", label: "My Equipment", href: "/my-equipment.html"},
     {id: "stock", label: "Inventory Management", href: "/inventory.html#stock"},
     {id: "assets", label: "Individual Assets", href: "/inventory.html#assets"},
     {id: "maintenance", label: "Maintenance Center", href: "/maintenance.html"},
+    {id: "owner-bookings", label: "Booking Requests", href: "/owner-bookings.html#requests"},
+    {id: "owner-calendar", label: "Reservation Calendar", href: "/owner-bookings.html#calendar"},
+    {id: "owner-waitlist", label: "Waitlist Management", href: "/owner-waitlist.html"},
     {id: "movements", label: "Movement History", href: "/inventory.html#movements"},
     {id: "reports", label: "Reports & Low Stock", href: "/inventory.html#reports"},
     {id: "profile", label: "Profile", href: "/profile.html"}

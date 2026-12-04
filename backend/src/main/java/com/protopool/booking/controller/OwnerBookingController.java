@@ -6,6 +6,8 @@ import com.protopool.booking.dto.BookingDtos.BookingPageResponse;
 import com.protopool.booking.dto.BookingDtos.BookingResponse;
 import com.protopool.booking.dto.BookingDtos.CancelBookingRequest;
 import com.protopool.booking.dto.BookingDtos.OwnerBookingSummaryResponse;
+import com.protopool.booking.dto.BookingDtos.OwnerCalendarResponse;
+import com.protopool.booking.dto.BookingDtos.OwnerConflictReportResponse;
 import com.protopool.booking.dto.BookingDtos.RejectBookingRequest;
 import com.protopool.booking.model.BookingStatus;
 import com.protopool.booking.service.BookingService;
@@ -72,6 +74,27 @@ public class OwnerBookingController {
         return ApiResponse.ok(
                 "Owner booking capacity conflicts retrieved.",
                 bookingService.listOwnerBookingConflicts(principal.getName())
+        );
+    }
+
+    @GetMapping("/conflict-report")
+    public ApiResponse<OwnerConflictReportResponse> getConflictReport(Principal principal) {
+        return ApiResponse.ok(
+                "Owner booking and capacity conflict report retrieved.",
+                bookingService.getOwnerConflictReport(principal.getName())
+        );
+    }
+
+    @GetMapping("/calendar")
+    public ApiResponse<OwnerCalendarResponse> getCalendar(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Long equipmentId,
+            Principal principal
+    ) {
+        return ApiResponse.ok(
+                "Owner reservation calendar retrieved.",
+                bookingService.getOwnerCalendar(principal.getName(), from, to, equipmentId)
         );
     }
 

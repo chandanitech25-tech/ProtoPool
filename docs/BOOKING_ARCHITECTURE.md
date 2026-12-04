@@ -130,7 +130,10 @@ Implemented across `BookingService.java`, `BookingExpiryService.java`, `BookingE
 7. **Physical Inventory vs Date-Based Reservation Consistency (`InventoryService.java`):**
    - Future `CONFIRMED` bookings do **NOT** subtract `EquipmentInventory.availableQuantity` or move units into physical `RESERVED` (so non-overlapping earlier slots remain bookable and physical inventory never double-counts).
    - Voluntary stock shrinkage (`EquipmentService.edit` decreasing quantity or direct `AVAILABLE -> RETIRED` in `InventoryService.adjustStock`) is blocked (`409 Conflict`) if it would drop `workingCapacity` below peak `CONFIRMED`/`ISSUED` commitment.
-   - Genuine **safety-related damage reporting (`to == DAMAGED`) and emergency `MAINTENANCE` creation** are **never blocked** and **never silently cancel existing confirmed bookings**; instead, shortfall reservations surface explicitly via `GET /api/v1/owner/bookings/conflicts`, `OwnerBookingSummaryResponse.capacityConflictCount`, and `BookingResponse.capacityConflict` / `capacityShortfall`.
+   - Genuine **safety-related damage reporting (`to == DAMAGED`) and emergency `MAINTENANCE` creation** are **never blocked** and **never silently cancel existing confirmed bookings**; instead, shortfall reservations surface explicitly via `GET /api/v1/owner/bookings/conflicts`, `GET /api/v1/owner/bookings/conflict-report` (distinguishing `CONFIRMED_SHORTFALL` from `PENDING_CAPACITY_BLOCK`), `OwnerBookingSummaryResponse.capacityConflictCount`, and `BookingResponse.capacityConflict` / `capacityShortfall`.
+8. **Phase 5F Owner Calendar & Conflict Read Models (`OwnerBookingController.java`):**
+   - `GET /api/v1/owner/bookings/calendar?from=...&to=...&equipmentId=...` solves paginated-table boundary gaps by querying all owner bookings overlapping `[from, to)` (`b.startDate < to && b.endDate > from`, max 62-day window) alongside per-equipment physical working/damaged/maintenance capacity in `Asia/Kolkata`.
+   - Detailed UI walkthrough: [OWNER_BOOKING_UI.md](OWNER_BOOKING_UI.md).
 
 ---
 
