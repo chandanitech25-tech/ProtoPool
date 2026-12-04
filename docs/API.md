@@ -129,4 +129,21 @@ Detailed lifecycle & sweep-line documentation: [BOOKING_ARCHITECTURE.md](BOOKING
 | `GET` | `/api/v1/owner/bookings/conflicts` | Verified `OWNER` / `CLUB_ADMIN` | Lists upcoming `CONFIRMED` reservations impacted by physical damage/maintenance stock drops (`workingCapacity < peakCommitted`) without silently cancelling them |
 | `POST` | `/api/v1/admin/bookings/expire-pending` | `PLATFORM_ADMIN` | Manually triggers the concurrency-safe pending booking expiry sweep (`BookingExpiryService`) |
 
+## 11. FIFO Waitlist Queue, In-App Notifications & Booking Conversion (Phase 5D)
+
+Detailed FIFO & DSA guide: [WAITLIST_AND_DSA.md](WAITLIST_AND_DSA.md).
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `POST` | `/api/v1/waitlist` | Active `STUDENT` | Joins FIFO queue (`WAITING`) for unavailable active equipment dates; rejects available windows (`400`), oversized qty (`400`), and active duplicates (`409`); returns `201` with `queuePosition` |
+| `GET` | `/api/v1/waitlist` | Active `STUDENT` | Lists student's waitlist entries (`?status=&equipmentId=&startDateFrom=&endDateTo=&sort=fifo\|newest&page=0&size=12`) |
+| `GET` | `/api/v1/waitlist/notifications` | Active `STUDENT` | Retrieves student's real in-app `NOTIFIED` availability opportunities (`?includeExpired=false`) with `remainingSeconds` and live quote estimate |
+| `GET` | `/api/v1/waitlist/{id}` | Entry `student` or verified `owner` | Fetches single waitlist entry and live FIFO `queuePosition` (`404` for unrelated users) |
+| `POST` | `/api/v1/waitlist/{id}/leave` (`DELETE /api/v1/waitlist/{id}`) | Active `STUDENT` (owner of entry) | Idempotently leaves active queue (`WAITING`/`NOTIFIED -> CANCELLED`); triggers `AFTER_COMMIT` promotion check if notified |
+| `POST` | `/api/v1/waitlist/{id}/convert` | Active `STUDENT` (owner of entry) | Atomically converts valid `NOTIFIED` entry into `PENDING` `Booking` + `BookingItem` (`201 Created`) preserving price snapshots; rejects expired/unavailable slots (`409`) without false conversion |
+| `GET` | `/api/v1/owner/waitlist` | Verified `OWNER` / `CLUB_ADMIN` | Lists equipment queue in FIFO `(joinedAt ASC, id ASC)` order without exposing private student email/phone |
+| `GET` | `/api/v1/owner/waitlist/summary` | Verified `OWNER` / `CLUB_ADMIN` | Returns owner-wide status counts and per-equipment waitlist breakdown |
+| `POST` | `/api/v1/admin/waitlist/reconcile` | `PLATFORM_ADMIN` | Manually triggers overdue waitlist expiry + strict FIFO promotion sweep (`WaitlistPromotionService`) |
+
+
 

@@ -80,10 +80,13 @@ Naive sum adds `2 + 2 = 4 > 3` and falsely claims **0 availability**, even thoug
 
 ---
 
-## 6. FIFO Waitlist Design (`WaitlistQueueRepository`)
+## 6. FIFO Waitlist Design (`WaitlistQueueRepository`, `WaitlistService`, `WaitlistPromotionService`)
 
-- Entries wait with status `WAITING` and deterministic order `ORDER BY w.joinedAt ASC, w.id ASC`.
-- When future Phase 5B/5C releases capacity (cancellation or expiry of a `CONFIRMED`/`PENDING` slot), the engine scans overlapping `WAITING` entries `(equipment_id, startDate < slotEnd, endDate > slotStart)` in strict FIFO order, re-running `BookingAvailabilityService` per candidate date window to find the first entry whose `requestedQuantity` fits cleanly without peeking/locking unrelated equipment.
+Detailed DSA & concurrency walkthrough: [WAITLIST_AND_DSA.md](WAITLIST_AND_DSA.md).
+
+- Persistent FIFO queue stored in `waitlist_queue` with composite index `idx_waitlist_fifo (equipment_id, status, joined_at, id)` (`ORDER BY joined_at ASC, id ASC`).
+- After committed capacity increases (`BookingService.cancel`, `BookingExpiryService.expireSingleBooking`, `InventoryService` stock growth / repair return, `MaintenanceService.completeMaintenance`, `EquipmentService.status(ACTIVE)`), `@TransactionalEventListener(phase = AFTER_COMMIT)` triggers `WaitlistPromotionService` (`REQUIRES_NEW`, `READ_COMMITTED`) to notify **at most 1 open candidate** (`WAITING -> NOTIFIED`) under strict head-of-line FIFO rules and `protopool.waitlist.notification-expiry-hours` (default `12`).
+- Notified students convert atomically (`POST /api/v1/waitlist/{id}/convert`) via `BookingService.createPendingBookingUnderLock(...)` (`NOTIFIED -> CONVERTED` + `PENDING` `Booking`), preserving price snapshots and rolling back cleanly if capacity is no longer available.
 
 ---
 

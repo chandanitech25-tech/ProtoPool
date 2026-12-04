@@ -1,5 +1,6 @@
 package com.protopool.equipment;
 
+import com.protopool.booking.service.EquipmentAvailabilityChangedEvent;
 import com.protopool.common.exception.*;
 import com.protopool.inventory.service.InventoryService;
 import com.protopool.user.model.*;
@@ -7,6 +8,7 @@ import com.protopool.user.service.UserService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.criteria.Predicate;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.*;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -30,9 +32,11 @@ public class EquipmentService {
     private final EntityManager em;
     private final ListingImages images;
     private final InventoryService inventoryService;
+    private final ApplicationEventPublisher eventPublisher;
 
     EquipmentService(Listings listings, Categories categories, Wishes wishes, UserService users,
-                     EntityManager em, ListingImages images, InventoryService inventoryService) {
+                     EntityManager em, ListingImages images, InventoryService inventoryService,
+                     ApplicationEventPublisher eventPublisher) {
         this.listings=listings;
         this.categories=categories;
         this.wishes=wishes;
@@ -40,6 +44,7 @@ public class EquipmentService {
         this.em=em;
         this.images=images;
         this.inventoryService=inventoryService;
+        this.eventPublisher=eventPublisher;
     }
 
     public List<Category> categories() {
@@ -198,6 +203,9 @@ public class EquipmentService {
         }
         e.status=change.status();
         EquipmentListing saved = listings.saveAndFlush(e);
+        if (change.status() == Status.ACTIVE) {
+            eventPublisher.publishEvent(new EquipmentAvailabilityChangedEvent(saved.id));
+        }
         int available = inventoryService.resolveMarketplaceAvailableQuantity(saved.id, saved.quantity);
         return Result.from(saved, true, available);
     }

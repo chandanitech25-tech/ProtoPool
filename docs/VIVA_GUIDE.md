@@ -57,3 +57,6 @@ Yeh guide ProtoPool ke Phases 1–4 (Foundation, Authentication/MySQL, Robotics 
 
 **Q8. How did Phase 4 prevent race conditions, deadlocks, and CSV injection?**  
 **A:** Inventory aur maintenance mutations canonical parent-to-child row locking (`EquipmentListing -> EquipmentInventory -> EquipmentAsset -> MaintenanceRecord`) ke saath `@Transactional` aur `@Version` use karti hain (`409 Conflict` on stale edits), generic `/adjust` active maintenance units ko bypass nahi kar sakta, aur `CsvExportService` streaming UTF-8 output mein `=`, `+`, `-`, `@`, tab/CR triggers ko `'` se neutralize karta hai.
+
+**Q9. How does Phase 5 compute availability and prevent double-booking or waitlist races?**  
+**A:** [BOOKING_ARCHITECTURE.md](BOOKING_ARCHITECTURE.md) aur [WAITLIST_AND_DSA.md](WAITLIST_AND_DSA.md) mein documented hai: `BookingAvailabilityService` healthy stock (`available + reserved + issued`) mein se `O(n log n)` sweep-line peak (`CONFIRMED` + `ISSUED`) subtract karta hai; booking & waitlist mutations `Isolation.READ_COMMITTED` + canonical `PESSIMISTIC_WRITE` (`EquipmentListing -> EquipmentInventory -> Booking -> WaitlistEntry`) use karti hain; aur waitlist promotions `@TransactionalEventListener(phase = AFTER_COMMIT)` + `REQUIRES_NEW` locks se run hoti hain.

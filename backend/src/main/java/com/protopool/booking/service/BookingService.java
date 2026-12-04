@@ -34,6 +34,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -88,6 +89,7 @@ public class BookingService {
     private final EquipmentInventoryRepository inventoryRepository;
     private final UserService userService;
     private final EntityManager entityManager;
+    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
     private final Duration pendingExpiryDuration;
 
@@ -100,6 +102,7 @@ public class BookingService {
             EquipmentInventoryRepository inventoryRepository,
             UserService userService,
             EntityManager entityManager,
+            ApplicationEventPublisher eventPublisher,
             Clock clock,
             @Value("${protopool.booking.pending-expiry-hours:48}") long pendingExpiryHours
     ) {
@@ -113,6 +116,7 @@ public class BookingService {
         this.inventoryRepository = inventoryRepository;
         this.userService = userService;
         this.entityManager = entityManager;
+        this.eventPublisher = eventPublisher;
         this.clock = clock;
         this.pendingExpiryDuration = Duration.ofHours(pendingExpiryHours);
     }
@@ -122,15 +126,24 @@ public class BookingService {
         User student = requireEligibleStudent(studentEmail);
         LocalDate today = availabilityService.currentBusinessDate();
         Instant now = clock.instant();
+        // Canonical lock order: EquipmentListing -> EquipmentInventory -> EquipmentAsset -> MaintenanceRecord -> Booking
+        EquipmentListing listing = lockListingForBooking(request.equipmentId());
+        return createPendingBookingUnderLock(student, listing, request, today, now);
+    }
+
+    public BookingResponse createPendingBookingUnderLock(
+            User student,
+            EquipmentListing listing,
+            CreateBookingRequest request,
+            LocalDate today,
+            Instant now
+    ) {
         int rentalDays = availabilityService.validateWindowAndQuantity(
                 request.startDate(),
                 request.endDate(),
                 request.requestedQuantity(),
                 today
         );
-
-        // Canonical lock order: EquipmentListing -> EquipmentInventory -> EquipmentAsset -> MaintenanceRecord -> Booking
-        EquipmentListing listing = lockListingForBooking(request.equipmentId());
         validateBookableListing(listing, student);
 
         if (bookingRepository.existsActiveDuplicateForWindow(
@@ -394,6 +407,7 @@ public class BookingService {
         Booking saved = bookingRepository.saveAndFlush(booking);
         log.info("BOOKING_AUDIT action=CANCEL bookingId={} ref={} actorUserId={} actorRole={} equipmentId={}",
                 saved.getId(), saved.getBookingReference(), actor.getId(), actor.getRole(), equipmentId);
+        eventPublisher.publishEvent(new EquipmentAvailabilityChangedEvent(equipmentId));
         return BookingResponse.from(saved, items);
     }
 

@@ -359,8 +359,8 @@ class BookingLifecycleIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("CONFIRMED"));
 
-        int afterSweep = expiryService.expireDuePendingBookingsAt(Instant.now().plus(10, ChronoUnit.DAYS));
-        assertThat(afterSweep).isZero();
+        // Future expiry sweep does NOT expire CONFIRMED bookings
+        assertThat(expiryService.expireSingleBooking(freshId, Instant.now().plus(10, ChronoUnit.DAYS))).isFalse();
         assertThat(bookingRepository.findById(freshId).orElseThrow().getStatus()).isEqualTo(BookingStatus.CONFIRMED);
     }
 

@@ -1,10 +1,11 @@
 # ProtoPool database guide
 
-Phase 2, Phase 3 aur Phase 4 mein **10 active MySQL tables** hain:
+ProtoPool mein ab **13 active MySQL tables** hain (including `V005__rental_bookings.sql`):
 - **Phase 2 baseline ([schema.sql](../database/schema.sql)):** `users` aur `verification_requests`.
 - **Phase 3 marketplace migration ([V003__equipment_marketplace.sql](../database/migrations/V003__equipment_marketplace.sql)):** `equipment_categories`, `equipment_listings`, `equipment_specifications`, aur `equipment_wishlist`.
 - **Phase 4 inventory & maintenance migration ([V004__inventory_management.sql](../database/migrations/V004__inventory_management.sql)):** `equipment_inventory`, `equipment_assets`, `inventory_movements`, aur `maintenance_records`.
-- **Future blueprint:** [future-schema.sql](../database/future-schema.sql) Phases 5–7 (Bookings, COA specs, analytics) ke liye hai.
+- **Phase 5 booking & FIFO waitlist migration ([V005__rental_bookings.sql](../database/migrations/V005__rental_bookings.sql)):** `bookings`, `booking_items`, aur `waitlist_queue` (`idx_waitlist_fifo (equipment_id, status, joined_at, id)` & `idx_waitlist_student (student_id, status, joined_at)`). No extra Phase 5D DDL required (`ddl-auto=validate` verified).
+- **Future blueprint:** [future-schema.sql](../database/future-schema.sql) Phases 6–7 (COA specs, analytics) ke liye hai.
 
 ## Local MySQL setup
 

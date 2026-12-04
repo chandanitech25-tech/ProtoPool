@@ -8,5 +8,13 @@ public enum WaitlistStatus {
     NOTIFIED,
     CONVERTED,
     CANCELLED,
-    EXPIRED
+    EXPIRED;
+
+    public boolean isTerminal() {
+        return this == CONVERTED || this == CANCELLED || this == EXPIRED;
+    }
+
+    public boolean isActiveQueueEntry() {
+        return this == WAITING || this == NOTIFIED;
+    }
 }

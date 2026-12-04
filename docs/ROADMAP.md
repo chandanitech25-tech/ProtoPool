@@ -26,11 +26,12 @@
 - **4D (Maintenance Lifecycle Backend):** Implement full damage reporting & repair lifecycle (`OPEN`, `IN_PROGRESS`, `COMPLETED`, `RETIRED`, `CANCELLED`), INR `BigDecimal` cost summaries, anti-bypass guards on generic `/adjust`, and concurrent completion/cancellation protection (`docs/MAINTENANCE.md`).
 - **4E–4H (SaaS Owner Workspace, Server CSV Exports & Showcase):** Build `inventory.html` & `maintenance.html`, streaming formula-safe server CSV exports (`CsvExportService`), opt-in showcase seeder (`DemoWorkspaceSeeder`), full Playwright Chrome responsive/workflow verification, and security QA.
 
-## Phase 5: Rental Booking Engine & QR Issue/Return Tracking (Next)
-- Build availability calendar & rental booking API using interval-overlap detection (`RESERVED` & `ISSUED` transitions).
-- Implement FIFO / priority waitlist queue with automatic promotion notifications on cancellation.
-- Add QR-based hardware issue & return verification with mandatory pre/post condition logging.
-- Build Student `My bookings` and Owner checkout workflows + multi-threaded concurrent booking stress tests.
+## Phase 5: Rental Booking Engine, FIFO Waitlist & QR Issue/Return Tracking (In Progress)
+- **5A (Completed):** `V005__rental_bookings.sql` (`bookings`, `booking_items`, `waitlist_queue`), `O(n log n)` sweep-line date availability engine (`Asia/Kolkata`), and `BigDecimal` quotation service (`c2df981`).
+- **5B (Completed):** Concurrency-safe `PENDING` student booking submission, immutable price snapshots, active duplicate protection, and isolated retrieval/summary APIs (`329c433`).
+- **5C (Completed):** Owner approval/rejection, atomic idempotent student/owner cancellation, stock conflict safety checks, and scheduled pending booking expiry (`c2df981`).
+- **5D (Completed):** Persistent FIFO waitlist queue (`idx_waitlist_fifo`), `AFTER_COMMIT` promotions on booking cancellation/expiry/maintenance/stock growth, strict head-of-line blocking, notification expiry scheduler, and atomic conversion into `PENDING` bookings.
+- **5E–5G (Next):** Booking & waitlist frontend UI, QR-based hardware pickup/return custody lifecycle (`CONFIRMED -> ISSUED -> RETURNED`), condition inspection, and overdue tracking.
 
 ## Phase 6: Intelligent Engineering Suite (DSA & COA)
 - Add `equipment_specs` COA metadata (voltage, current, buses, architecture).

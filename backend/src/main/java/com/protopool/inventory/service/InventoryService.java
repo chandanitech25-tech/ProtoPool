@@ -5,6 +5,7 @@ import com.protopool.booking.model.BookingStatus;
 import com.protopool.booking.repository.BookingRepository;
 import com.protopool.booking.service.AvailabilityCalculator;
 import com.protopool.booking.service.AvailabilityCalculator.IntervalDemand;
+import com.protopool.booking.service.EquipmentAvailabilityChangedEvent;
 import com.protopool.common.exception.BadRequestException;
 import com.protopool.common.exception.DuplicateResourceException;
 import com.protopool.common.exception.ForbiddenOperationException;
@@ -38,6 +39,7 @@ import com.protopool.user.model.User;
 import com.protopool.user.service.UserService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -89,6 +91,7 @@ public class InventoryService {
     private final MaintenanceRecordRepository maintenanceRecordRepository;
     private final BookingRepository bookingRepository;
     private final Clock bookingClock;
+    private final ApplicationEventPublisher eventPublisher;
     private final UserService userService;
     private final EntityManager entityManager;
 
@@ -99,6 +102,7 @@ public class InventoryService {
             MaintenanceRecordRepository maintenanceRecordRepository,
             BookingRepository bookingRepository,
             Clock bookingClock,
+            ApplicationEventPublisher eventPublisher,
             UserService userService,
             EntityManager entityManager
     ) {
@@ -108,6 +112,7 @@ public class InventoryService {
         this.maintenanceRecordRepository = maintenanceRecordRepository;
         this.bookingRepository = bookingRepository;
         this.bookingClock = bookingClock;
+        this.eventPublisher = eventPublisher;
         this.userService = userService;
         this.entityManager = entityManager;
     }
@@ -195,6 +200,9 @@ public class InventoryService {
                 "Listing quantity updated via equipment editor",
                 actor
         );
+        if (delta > 0) {
+            eventPublisher.publishEvent(new EquipmentAvailabilityChangedEvent(listing.getId()));
+        }
     }
 
     public int resolveMarketplaceAvailableQuantity(Long equipmentId, int fallbackQuantity) {
@@ -358,6 +366,7 @@ public class InventoryService {
                 request.reason().strip(),
                 owner
         );
+        eventPublisher.publishEvent(new EquipmentAvailabilityChangedEvent(equipmentId));
 
         return InventorySnapshot.from(saved);
     }
@@ -424,6 +433,9 @@ public class InventoryService {
                 request.reason().strip(),
                 owner
         );
+        if (to == InventoryStatus.AVAILABLE) {
+            eventPublisher.publishEvent(new EquipmentAvailabilityChangedEvent(equipmentId));
+        }
 
         return InventorySnapshot.from(saved);
     }
@@ -508,6 +520,9 @@ public class InventoryService {
                 trimToNull(request.reason()) != null ? request.reason().strip() : defaultReason,
                 owner
         );
+        if (quantityDelta > 0) {
+            eventPublisher.publishEvent(new EquipmentAvailabilityChangedEvent(equipmentId));
+        }
 
         return AssetView.from(savedAsset);
     }
@@ -731,6 +746,9 @@ public class InventoryService {
                 reason,
                 actor
         );
+        if (targetStatus == InventoryStatus.AVAILABLE) {
+            eventPublisher.publishEvent(new EquipmentAvailabilityChangedEvent(savedInv.getEquipmentId()));
+        }
     }
 
     public record LockedMaintenanceContext(EquipmentInventory inventory, EquipmentAsset asset) {
@@ -788,6 +806,9 @@ public class InventoryService {
                 reason,
                 owner
         );
+        if (to == InventoryStatus.AVAILABLE) {
+            eventPublisher.publishEvent(new EquipmentAvailabilityChangedEvent(inv.getEquipmentId()));
+        }
 
         return InventorySnapshot.from(saved);
     }

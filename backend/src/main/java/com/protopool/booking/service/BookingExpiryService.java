@@ -11,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -36,6 +37,7 @@ public class BookingExpiryService {
 
     private final BookingRepository bookingRepository;
     private final EntityManager entityManager;
+    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
     private final Duration pendingExpiryDuration;
     private final TransactionTemplate requiresNewTx;
@@ -44,6 +46,7 @@ public class BookingExpiryService {
     public BookingExpiryService(
             BookingRepository bookingRepository,
             EntityManager entityManager,
+            ApplicationEventPublisher eventPublisher,
             PlatformTransactionManager transactionManager,
             Clock clock,
             @Value("${protopool.booking.pending-expiry-hours:48}") long pendingExpiryHours
@@ -53,6 +56,7 @@ public class BookingExpiryService {
         }
         this.bookingRepository = bookingRepository;
         this.entityManager = entityManager;
+        this.eventPublisher = eventPublisher;
         this.clock = clock;
         this.pendingExpiryDuration = Duration.ofHours(pendingExpiryHours);
         this.requiresNewTx = new TransactionTemplate(transactionManager);
@@ -124,6 +128,7 @@ public class BookingExpiryService {
             }
             booking.setCancellationReason("Expired automatically after pending approval window elapsed.");
             bookingRepository.saveAndFlush(booking);
+            eventPublisher.publishEvent(new EquipmentAvailabilityChangedEvent(equipmentId));
 
             log.info("BOOKING_AUDIT action=EXPIRE bookingId={} ref={} equipmentId={} expiredAt={}",
                     booking.getId(), booking.getBookingReference(), equipmentId, asOf);
