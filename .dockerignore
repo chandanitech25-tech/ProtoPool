@@ -1,0 +1,14 @@
+# Exclude secrets, local build caches, and test artifacts from container/Vercel build contexts
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+.DS_Store
+backend/target
+backend/src/test/browser/node_modules
+analytics/__pycache__
+database/__pycache__
+*.log
+*.jar
+*.tmp

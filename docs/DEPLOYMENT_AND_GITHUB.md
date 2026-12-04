@@ -87,3 +87,38 @@ java -jar backend/target/protopool-backend-0.1.0-SNAPSHOT.jar \
 - `GET /api/v1/health` -> HTTP `200`, `"status": "UP"`, `"connected": true`
 - `GET /api/v1/bookings` (unauthenticated) -> HTTP `401`
 - Reverse Proxy (Nginx/Caddy): terminate TLS 1.3 and proxy `/` to `127.0.0.1:8080` with `X-Forwarded-Proto https`.
+
+---
+
+## 6. Deploying on Vercel Container Runtime (`Dockerfile.vercel`)
+
+### Why `PYTHON_ENTRYPOINT_NOT_FOUND` Occurred
+Vercel's build detector looks for `Dockerfile.vercel` (or `Containerfile.vercel`) at the repository root to build a Container Function. Plain `Dockerfile` is ignored during auto-detection; without `Dockerfile.vercel`, Vercel detected `analytics/requirements.txt` and `analytics/protopool_analytics.py` and tried to build a Python entrypoint.
+
+### Exact Vercel Project Configuration
+1. **Repository Files Added:**
+   - [Dockerfile.vercel](../Dockerfile.vercel): multi-stage Eclipse Temurin JDK 25 build -> JRE 25 + `python3`, `python3-pandas`, `python3-numpy`, listening on `0.0.0.0:${PORT:-80}` (`EXPOSE 80`).
+   - [.dockerignore](../.dockerignore) & [.vercelignore](../.vercelignore): exclude `.env`, `.git`, `backend/target`, `node_modules`, and `__pycache__`.
+2. **Vercel Dashboard Settings:**
+   - **Framework Preset:** Select **Container** (or leave auto-detected via root `Dockerfile.vercel`).
+   - **Root Directory:** `.` (repository root — so `backend/`, `frontend/`, and `analytics/` are all inside build context).
+   - **Build Command / Install Command / Output Directory overrides:** Leave **disabled / blank** so Vercel executes `Dockerfile.vercel`.
+3. **Required Vercel Production Environment Variables:**
+   - `DB_URL`: External managed MySQL 8+ JDBC URL with TLS (`jdbc:mysql://<external-host>:<port>/protopool?sslMode=REQUIRED&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true`). *Never use `localhost` or `127.0.0.1` in Vercel!*
+   - `DB_USERNAME`: `protopool_app` (DML-only after DBA runs `schema.sql` and `V003`–`V007`).
+   - `DB_PASSWORD`: Database password.
+   - `JWT_SECRET`: High-entropy random string (`>= 32` bytes).
+   - `COOKIE_SECURE`: `true` (mandatory for HTTPS `protopool_access_token` cookies).
+   - `CORS_ALLOWED_ORIGINS`: `https://<your-project>.vercel.app` (and custom domain if attached).
+   - `SPRING_PROFILES_ACTIVE`: `mysql`
+   - `FORWARD_HEADERS_STRATEGY`: `native` (configured default in `application.yml`).
+   - `DB_POOL_MAX`: `5` (configured default to prevent external MySQL connection exhaustion across autoscale replicas).
+   - `PORT`: Optional in Project Settings (`Dockerfile.vercel` defaults to `80` when unset, or respects `PORT` if explicitly set e.g. `8080`).
+   - `PROTOPOOL_UPLOAD_DIRECTORY`: `/tmp/protopool-images` (default in `Dockerfile.vercel`).
+
+### Vercel Runtime Compatibility & Hosting Limitations
+- **JWT Auth & Cookies (`SUPPORTED`):** Stateless `HttpOnly`, `SameSite=Lax` JWT cookies + `X-XSRF-TOKEN` work same-origin over HTTPS when `COOKIE_SECURE=true` and `FORWARD_HEADERS_STRATEGY=native`.
+- **External MySQL & Analytics (`SUPPORTED`):** Spring Data JPA (`ddl-auto=validate`) works against external MySQL 8+ over TLS, and `analytics/protopool_analytics.py` executes cleanly in-container via installed `python3-pandas` + `python3-numpy` (with Java fallback). Expect JVM + Spring cold-start latency (~3–8s) when scaling up from zero.
+- **In-Process `@Scheduled` Jobs (`LIMITATION`):** `BookingExpiryScheduler` and `WaitlistScheduler` run inside the container only while warm. Vercel Container Functions scale to zero after 5 minutes idle in Production (30s Preview), so unattended background expiry/waitlist sweeps stop when idle; run an always-on host/worker (e.g., VPS/Render/Railway or external scheduler calling admin reconciliation) if strict 60-second background sweeps while idle are required.
+- **Uploaded Equipment Images (`LIMITATION`):** `LocalListingImages` stores uploaded photos in `/tmp/protopool-images`, which is **ephemeral** per container instance and lost upon scale-to-zero, redeploy, or across concurrent replicas. Built-in sample assets (`/assets/samples/*.webp`) persist inside the JAR, while persistent user-uploaded photos require external object storage (e.g., Vercel Blob/S3). Vercel also caps HTTP request bodies at **4.5 MB** (`413` for larger multipart uploads).
+

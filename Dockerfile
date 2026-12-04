@@ -6,7 +6,7 @@ COPY backend/.mvn ./backend/.mvn
 RUN chmod +x ./backend/mvnw
 COPY frontend ./frontend
 COPY backend/src ./backend/src
-RUN cd backend && ./mvnw -DskipTests package
+RUN cd backend && ./mvnw -B -DskipTests package
 
 FROM eclipse-temurin:25-jre-jammy AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pandas python3-numpy \
@@ -18,9 +18,10 @@ COPY analytics /app/analytics
 RUN mkdir -p /home/protopool/.protopool/equipment-images && chown -R protopool:protopool /app /home/protopool
 USER protopool
 EXPOSE 8080
-ENV SERVER_PORT=8080 \
+ENV SERVER_ADDRESS=0.0.0.0 \
+    SERVER_PORT=8080 \
     SPRING_PROFILES_ACTIVE=mysql \
     PROTOPOOL_ANALYTICS_PYTHON_ENABLED=true \
     PROTOPOOL_ANALYTICS_PYTHON_BIN=/usr/bin/python3 \
     PROTOPOOL_ANALYTICS_SCRIPT_PATH=/app/analytics/protopool_analytics.py
-ENTRYPOINT ["java", "-XX:+UseContainerSupport", "-XX:MaxRAMPercentage=75.0", "-jar", "/app/protopool.jar"]
+ENTRYPOINT ["sh", "-c", "exec java -XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -jar /app/protopool.jar --server.address=${SERVER_ADDRESS:-0.0.0.0} --server.port=${PORT:-${SERVER_PORT:-8080}}"]

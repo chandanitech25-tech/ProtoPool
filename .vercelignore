@@ -1,0 +1,10 @@
+# Exclude secrets, caches, and test bloat from Vercel uploads
+.git
+.env
+.env.*
+backend/target
+backend/src/test/browser/node_modules
+analytics/__pycache__
+database/__pycache__
+*.log
+*.tmp

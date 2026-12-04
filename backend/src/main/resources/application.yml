@@ -1,5 +1,7 @@
 server:
-  port: ${SERVER_PORT:8080}
+  address: ${SERVER_ADDRESS:0.0.0.0}
+  port: ${PORT:${SERVER_PORT:8080}}
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:native}
 
 spring:
   servlet:
@@ -15,6 +17,11 @@ spring:
     username: ${DB_USERNAME:protopool_app}
     password: ${DB_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:5}
+      minimum-idle: ${DB_POOL_MIN_IDLE:1}
+      connection-timeout: ${DB_CONN_TIMEOUT_MS:10000}
+      max-lifetime: ${DB_CONN_MAX_LIFETIME_MS:600000}
 
   jpa:
     open-in-view: false
@@ -27,6 +34,7 @@ spring:
 
 protopool:
   version: 0.2.0-SNAPSHOT
+  upload-directory: ${PROTOPOOL_UPLOAD_DIRECTORY:${user.home}/.protopool/equipment-images}
   booking:
     timezone: ${PROTOPOOL_BOOKING_TIMEZONE:Asia/Kolkata}
     pending-expiry-hours: ${PROTOPOOL_BOOKING_PENDING_EXPIRY_HOURS:48}
