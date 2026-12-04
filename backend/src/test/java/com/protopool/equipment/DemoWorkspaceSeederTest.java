@@ -1,5 +1,8 @@
 package com.protopool.equipment;
 
+import com.protopool.booking.repository.BookingRepository;
+import com.protopool.booking.repository.WaitlistQueueRepository;
+import com.protopool.engineering.repository.ProjectPlanRepository;
 import com.protopool.inventory.model.MaintenanceStatus;
 import com.protopool.inventory.repository.EquipmentAssetRepository;
 import com.protopool.inventory.repository.EquipmentInventoryRepository;
@@ -29,6 +32,9 @@ class DemoWorkspaceSeederTest {
     @Autowired private EquipmentAssetRepository assetRepository;
     @Autowired private InventoryMovementRepository movementRepository;
     @Autowired private MaintenanceRecordRepository maintenanceRepository;
+    @Autowired private BookingRepository bookingRepository;
+    @Autowired private WaitlistQueueRepository waitlistQueueRepository;
+    @Autowired private ProjectPlanRepository projectPlanRepository;
 
     @Test
     void demoWorkspaceSeederPopulatesIsolatedSampleEcosystemIdempotently() {
@@ -55,10 +61,14 @@ class DemoWorkspaceSeederTest {
         var movements = movementRepository.findByEquipmentOwnerIdOrderByCreatedAtDescIdDesc(
                 owner.getId(), PageRequest.of(0, 30));
         assertThat(movements.getTotalElements()).isGreaterThanOrEqualTo(7);
+        assertThat(bookingRepository.findAllByOwnerIdOrderByRequestedAtDescIdDesc(owner.getId())).hasSize(5);
+        assertThat(waitlistQueueRepository.findByEquipmentOwnerIdOrderByJoinedAtDescIdDesc(owner.getId())).hasSize(1);
+        assertThat(projectPlanRepository.findByStudentIdOrderByUpdatedAtDesc(student.getId())).hasSize(1);
 
         // Idempotency check
         seeder.run(new DefaultApplicationArguments());
         assertThat(listings.findByOwnerIdOrderByIdDesc(owner.getId())).hasSize(3);
         assertThat(maintenanceRepository.findAllDetailedByOwnerId(owner.getId())).hasSize(3);
+        assertThat(bookingRepository.findAllByOwnerIdOrderByRequestedAtDescIdDesc(owner.getId())).hasSize(5);
     }
 }

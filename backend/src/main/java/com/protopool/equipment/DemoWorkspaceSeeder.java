@@ -1,5 +1,21 @@
 package com.protopool.equipment;
 
+import com.protopool.booking.model.Booking;
+import com.protopool.booking.model.BookingItem;
+import com.protopool.booking.model.BookingStatus;
+import com.protopool.booking.model.WaitlistEntry;
+import com.protopool.booking.model.WaitlistStatus;
+import com.protopool.booking.repository.BookingItemRepository;
+import com.protopool.booking.repository.BookingRepository;
+import com.protopool.booking.repository.WaitlistQueueRepository;
+import com.protopool.engineering.dto.EngineeringDtos.CoaSpecUpsertRequest;
+import com.protopool.engineering.dto.EngineeringDtos.ProjectPlanItemInput;
+import com.protopool.engineering.dto.EngineeringDtos.SaveProjectPlanRequest;
+import com.protopool.engineering.model.CompatibilityStatus;
+import com.protopool.engineering.model.OptimizerMode;
+import com.protopool.engineering.repository.ProjectPlanRepository;
+import com.protopool.engineering.service.CoaSpecService;
+import com.protopool.engineering.service.ProjectBuilderService;
 import com.protopool.equipment.EquipmentListing.Condition;
 import com.protopool.equipment.EquipmentListing.Status;
 import com.protopool.inventory.dto.InventoryDtos.RegisterAssetRequest;
@@ -28,12 +44,16 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 
 /**
  * Optional isolated showcase seeder for end-to-end demonstrations of
- * inventory, serialized assets, low-stock alerts, movements, and maintenance lifecycles.
+ * inventory, serialized assets, low-stock alerts, maintenance lifecycles,
+ * booking/waitlist analytics history, COA specs, and saved student project plans.
  * Disabled by default; never runs in normal production unless explicitly enabled via
  * {@code protopool.seed.demo-workspace=true}. Never embeds hardcoded credentials.
  */
@@ -51,6 +71,12 @@ public class DemoWorkspaceSeeder implements ApplicationRunner {
     private final PasswordEncoder passwordEncoder;
     private final InventoryService inventoryService;
     private final MaintenanceService maintenanceService;
+    private final CoaSpecService coaSpecService;
+    private final BookingRepository bookingRepository;
+    private final BookingItemRepository bookingItemRepository;
+    private final WaitlistQueueRepository waitlistQueueRepository;
+    private final ProjectBuilderService projectBuilderService;
+    private final ProjectPlanRepository projectPlanRepository;
     private final String optionalDemoPassword;
 
     DemoWorkspaceSeeder(
@@ -60,6 +86,12 @@ public class DemoWorkspaceSeeder implements ApplicationRunner {
             PasswordEncoder passwordEncoder,
             InventoryService inventoryService,
             MaintenanceService maintenanceService,
+            CoaSpecService coaSpecService,
+            BookingRepository bookingRepository,
+            BookingItemRepository bookingItemRepository,
+            WaitlistQueueRepository waitlistQueueRepository,
+            ProjectBuilderService projectBuilderService,
+            ProjectPlanRepository projectPlanRepository,
             @Value("${PROTOPOOL_DEMO_PASSWORD:}") String optionalDemoPassword
     ) {
         this.userRepository = userRepository;
@@ -68,13 +100,19 @@ public class DemoWorkspaceSeeder implements ApplicationRunner {
         this.passwordEncoder = passwordEncoder;
         this.inventoryService = inventoryService;
         this.maintenanceService = maintenanceService;
+        this.coaSpecService = coaSpecService;
+        this.bookingRepository = bookingRepository;
+        this.bookingItemRepository = bookingItemRepository;
+        this.waitlistQueueRepository = waitlistQueueRepository;
+        this.projectBuilderService = projectBuilderService;
+        this.projectPlanRepository = projectPlanRepository;
         this.optionalDemoPassword = optionalDemoPassword;
     }
 
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        ensureDemoAccount(DEMO_STUDENT_EMAIL, "Demo Engineering Student", Role.STUDENT, "ProtoPool Demo College");
+        User student = ensureDemoAccount(DEMO_STUDENT_EMAIL, "Demo Engineering Student", Role.STUDENT, "ProtoPool Demo College");
         User owner = ensureDemoAccount(DEMO_OWNER_EMAIL, "Demo Robotics Owner", Role.OWNER, "Demo Instrumentation Lab");
 
         if (!listings.findByOwnerIdOrderByIdDesc(owner.getId()).isEmpty()) {
@@ -99,6 +137,11 @@ public class DemoWorkspaceSeeder implements ApplicationRunner {
         );
         inventoryService.initializeForListing(scope, 3, owner, "Demo oscilloscope initial stock");
         inventoryService.updateThreshold(scope.getId(), owner.getEmail(), new UpdateThresholdRequest(2, null));
+        coaSpecService.seedCoaSpecIfAbsent(scope, new CoaSpecUpsertRequest(
+                "INSTRUMENT", new BigDecimal("230.00"), null, null, null, null, null,
+                "USB", 0, 0, "AC_MAINS", "NONE", null, null, "BNC",
+                new BigDecimal("18500.00"), "Demo lab equipment reference", "50 MHz dual-channel oscilloscope"
+        ));
         var asset1 = inventoryService.registerAsset(scope.getId(), owner.getEmail(),
                 new RegisterAssetRequest("DEMO-SCOPE-01", "SN-DEMO-101", Condition.GOOD,
                         "Calibrated channel A/B", true, InventoryStatus.AVAILABLE, "Tag demo unit 1"));
@@ -124,6 +167,11 @@ public class DemoWorkspaceSeeder implements ApplicationRunner {
         );
         inventoryService.initializeForListing(lidar, 2, owner, "Demo LiDAR initial stock");
         inventoryService.updateThreshold(lidar.getId(), owner.getEmail(), new UpdateThresholdRequest(2, null));
+        coaSpecService.seedCoaSpecIfAbsent(lidar, new CoaSpecUpsertRequest(
+                "PERIPHERAL", new BigDecimal("5.00"), new BigDecimal("4.75"), new BigDecimal("5.25"),
+                new BigDecimal("3.30"), 450, null, "UART,USB", 2, 0, "USB_5V", "NONE", null, null,
+                "JST_XH", new BigDecimal("19500.00"), "Demo LiDAR catalog reference", "3.3V UART laser range scanner"
+        ));
         var repaired = maintenanceService.createMaintenanceRequest(owner.getEmail(),
                 new CreateMaintenanceRequest(lidar.getId(), null, 1, InventoryStatus.AVAILABLE,
                         "Optical window cleaning and belt tensioning", Condition.FAIR,
@@ -144,13 +192,102 @@ public class DemoWorkspaceSeeder implements ApplicationRunner {
                 Map.of("Voltage", "3.3V", "Connectivity", "Wi-Fi + BLE", "Sample Flag", "Development Showcase")
         );
         inventoryService.initializeForListing(esp, 5, owner, "Demo ESP32 initial stock");
+        coaSpecService.seedCoaSpecIfAbsent(esp, new CoaSpecUpsertRequest(
+                "ESP32", new BigDecimal("3.30"), new BigDecimal("4.50"), new BigDecimal("5.50"),
+                new BigDecimal("3.30"), 160, 500, "I2C,SPI,UART,PWM,ANALOG,GPIO,WIFI,BLE", 0, 24,
+                "USB_5V", "NONE", null, null, "HEADER_PINS",
+                new BigDecimal("650.00"), "Demo maker electronics reference", "3.3V dual-core Wi-Fi/BLE node"
+        ));
         maintenanceService.createMaintenanceRequest(owner.getEmail(),
                 new CreateMaintenanceRequest(esp.getId(), null, 1, InventoryStatus.AVAILABLE,
                         "Micro-USB power port intermittent on Node #3", Condition.FAIR,
                         "Queued for bench soldering", new BigDecimal("120.00")));
 
-        log.info("Seeded isolated demo showcase data (student={}, owner={}, 3 sample listings, asset={}, {})",
+        // 4. Multi-week historical rental bookings & waitlist for Phase 5-7 demonstrations
+        if (bookingRepository.findAllByOwnerIdOrderByRequestedAtDescIdDesc(owner.getId()).isEmpty()) {
+            LocalDate today = LocalDate.now(ZoneId.of("Asia/Kolkata"));
+            seedBooking(owner, student, scope, today.minusWeeks(4), 3, BookingStatus.RETURNED, "PP-DEMO-01");
+            seedBooking(owner, student, lidar, today.minusWeeks(3), 4, BookingStatus.RETURNED, "PP-DEMO-02");
+            seedBooking(owner, student, esp, today.minusWeeks(2), 5, BookingStatus.RETURNED, "PP-DEMO-03");
+            seedBooking(owner, student, esp, today.minusWeeks(1), 6, BookingStatus.RETURNED, "PP-DEMO-04");
+            seedBooking(owner, student, scope, today, 2, BookingStatus.CONFIRMED, "PP-DEMO-LIVE");
+
+            WaitlistEntry wl = new WaitlistEntry();
+            wl.setStudent(student);
+            wl.setEquipment(lidar);
+            wl.setStartDate(today.plusDays(1));
+            wl.setEndDate(today.plusDays(4));
+            wl.setRequestedQuantity(1);
+            wl.setStatus(WaitlistStatus.WAITING);
+            waitlistQueueRepository.save(wl);
+        }
+
+        // 5. Saved demo Student Smart Project Plan
+        if (projectPlanRepository.findByStudentIdOrderByUpdatedAtDesc(student.getId()).isEmpty()) {
+            projectBuilderService.savePlan(new SaveProjectPlanRequest(
+                    "Demo Autonomous Telemetry Rover",
+                    "IOT_GREENHOUSE",
+                    "IoT & Environmental Sensing",
+                    "Opt-in showcase build combining ESP32 controller, LiDAR ranging, and bench oscilloscope verification.",
+                    new BigDecimal("2500.00"),
+                    5,
+                    null,
+                    null,
+                    OptimizerMode.DP_KNAPSACK,
+                    CompatibilityStatus.COMPATIBLE,
+                    List.of(
+                            new ProjectPlanItemInput("WiFi Microcontroller", esp.getId(), null, 1, true, null, "Primary MCU"),
+                            new ProjectPlanItemInput("Vision / Ranging Sensor", lidar.getId(), null, 1, true, null, "UART SLAM scanner")
+                    )
+            ), student.getEmail());
+        }
+
+        log.info("Seeded isolated demo showcase data (student={}, owner={}, 3 sample listings, asset={}, {}, 5 analytics bookings, 1 project plan)",
                 DEMO_STUDENT_EMAIL, DEMO_OWNER_EMAIL, asset1.assetCode(), asset2.assetCode());
+    }
+
+    private void seedBooking(
+            User owner,
+            User student,
+            EquipmentListing eq,
+            LocalDate startDate,
+            int rentalDays,
+            BookingStatus status,
+            String ref
+    ) {
+        Booking b = new Booking();
+        b.setBookingReference(ref);
+        b.setStudent(student);
+        b.setOwner(owner);
+        b.setEquipment(eq);
+        b.setRequestedQuantity(1);
+        b.setStartDate(startDate);
+        b.setEndDate(startDate.plusDays(rentalDays));
+        b.setRentalDays(rentalDays);
+        b.setStatus(status);
+        BigDecimal rate = eq.getDailyRate();
+        BigDecimal subtotal = rate.multiply(BigDecimal.valueOf(rentalDays));
+        BigDecimal dep = eq.getDeposit() != null ? eq.getDeposit() : BigDecimal.ZERO;
+        b.setDailyRateSnapshot(rate);
+        b.setRentalSubtotal(subtotal);
+        b.setRefundableDepositSnapshot(dep);
+        b.setTotalEstimatedAmount(subtotal.add(dep));
+        b.setPurposeNotes("Opt-in showcase demonstration booking");
+        Instant now = Instant.now();
+        b.setApprovedAt(now);
+        if (status == BookingStatus.RETURNED) {
+            b.setIssuedAt(now);
+            b.setReturnedAt(now);
+        }
+        Booking saved = bookingRepository.saveAndFlush(b);
+        BookingItem item = new BookingItem();
+        item.setBooking(saved);
+        item.setEquipment(eq);
+        item.setQuantity(1);
+        item.setDailyRateSnapshot(rate);
+        item.setDepositSnapshot(dep);
+        item.setLineSubtotal(subtotal);
+        bookingItemRepository.save(item);
     }
 
     private User ensureDemoAccount(String email, String fullName, Role role, String institution) {

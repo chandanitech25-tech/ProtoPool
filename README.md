@@ -133,8 +133,8 @@ cd backend
 
 Both demo seeders are disabled in normal runs and never embed passwords in source code:
 
-1. **Marketplace Demo Catalog (`protopool.seed.demo-equipment=true`):** populates 9 clearly labelled listings (`sample = true`) under `demo-robotics-club@protopool.local`.
-2. **Full Phase 4 Showcase (`protopool.seed.demo-workspace=true`):** populates isolated demo student (`demo-student@protopool.local`) and verified owner (`demo-owner@protopool.local`), sample listings, serialized assets, low-stock alerts, maintenance tickets (`OPEN`, `IN_PROGRESS`, `COMPLETED`), and movement history (using `PROTOPOOL_DEMO_PASSWORD` if supplied privately in your shell, or random ephemeral passwords otherwise).
+1. **Marketplace Demo Catalog (`protopool.seed.demo-equipment=true`):** populates 9 clearly labelled robotics/IoT listings (`sample = true`) with COA electrical specs under `demo-robotics-club@protopool.local`.
+2. **Full Isolated Showcase (`protopool.seed.demo-workspace=true`):** populates isolated demo student (`demo-student@protopool.local`) and verified owner (`demo-owner@protopool.local`), 3 sample listings with COA specs, serialized assets, low-stock alerts, maintenance tickets (`OPEN`, `IN_PROGRESS`, `COMPLETED`), movement history, 5 multi-week bookings (`RETURNED` + `CONFIRMED`) + 1 waitlist entry for live analytics forecasting, and 1 saved Student Project Plan (using `PROTOPOOL_DEMO_PASSWORD` if supplied privately in your shell, or random ephemeral passwords otherwise).
 
 ```bash
 cd backend
@@ -177,4 +177,5 @@ For MySQL provisioning, `.env` creation, Phase 3 & Phase 4 migrations (`V003`, `
 - [Maintenance Management Guide](docs/MAINTENANCE.md)
 - [Requirements](docs/REQUIREMENTS.md)
 - [Development Roadmap](docs/ROADMAP.md)
+- [Production Deployment & GitHub Guide](docs/DEPLOYMENT_AND_GITHUB.md)
 - [Academic Viva Guide (Hinglish + English)](docs/VIVA_GUIDE.md)
