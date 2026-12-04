@@ -5,6 +5,7 @@ import com.protopool.booking.model.BookingItem;
 import com.protopool.booking.model.BookingStatus;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
@@ -42,6 +43,53 @@ public final class BookingDtos {
 
             @Size(max = 600, message = "purposeNotes must not exceed 600 characters")
             String purposeNotes
+    ) {
+    }
+
+    public record ApproveBookingRequest(
+            Long version,
+
+            @Size(max = 500, message = "ownerNotes must not exceed 500 characters")
+            String ownerNotes
+    ) {
+    }
+
+    public record RejectBookingRequest(
+            @NotBlank(message = "Rejection reason is required.")
+            @Size(min = 3, max = 500, message = "Rejection reason must be between 3 and 500 characters.")
+            String reason,
+
+            Long version
+    ) {
+    }
+
+    public record CancelBookingRequest(
+            @Size(max = 500, message = "Cancellation reason must not exceed 500 characters.")
+            String reason,
+
+            Long version
+    ) {
+    }
+
+    public record BookingConflictView(
+            Long bookingId,
+            String bookingReference,
+            Long equipmentId,
+            String equipmentName,
+            Long studentId,
+            String studentName,
+            LocalDate startDate,
+            LocalDate endDate,
+            int requestedQuantity,
+            int workingCapacity,
+            int peakCommittedQuantity,
+            int shortfallQuantity,
+            BookingStatus status
+    ) {
+    }
+
+    public record ExpirySweepResponse(
+            int expiredCount
     ) {
     }
 
@@ -100,9 +148,20 @@ public final class BookingDtos {
             Instant issuedAt,
             Instant returnedAt,
             long version,
+            boolean capacityConflict,
+            int capacityShortfall,
             List<BookingItemView> items
     ) {
         public static BookingResponse from(Booking booking, List<BookingItem> items) {
+            return from(booking, items, false, 0);
+        }
+
+        public static BookingResponse from(
+                Booking booking,
+                List<BookingItem> items,
+                boolean capacityConflict,
+                int capacityShortfall
+        ) {
             return new BookingResponse(
                     booking.getId(),
                     booking.getBookingReference(),
@@ -134,6 +193,8 @@ public final class BookingDtos {
                     booking.getIssuedAt(),
                     booking.getReturnedAt(),
                     booking.getVersion(),
+                    capacityConflict,
+                    capacityShortfall,
                     items.stream().map(BookingItemView::from).toList()
             );
         }
@@ -158,7 +219,8 @@ public final class BookingDtos {
             long rejectedCount,
             long expiredCount,
             BigDecimal pendingEstimatedTotal,
-            BigDecimal activeCommittedTotal
+            BigDecimal activeCommittedTotal,
+            long capacityConflictCount
     ) {
     }
 

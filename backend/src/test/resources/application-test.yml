@@ -18,6 +18,8 @@ spring:
         dialect: org.hibernate.dialect.H2Dialect
 
 protopool:
+  booking:
+    expiry-scheduler-enabled: false
   security:
     jwt:
       secret: "protopool-junit-test-signing-key-256-bits-minimum-length-verified"

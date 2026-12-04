@@ -1,5 +1,10 @@
 package com.protopool.inventory.service;
 
+import com.protopool.booking.model.Booking;
+import com.protopool.booking.model.BookingStatus;
+import com.protopool.booking.repository.BookingRepository;
+import com.protopool.booking.service.AvailabilityCalculator;
+import com.protopool.booking.service.AvailabilityCalculator.IntervalDemand;
 import com.protopool.common.exception.BadRequestException;
 import com.protopool.common.exception.DuplicateResourceException;
 import com.protopool.common.exception.ForbiddenOperationException;
@@ -39,6 +44,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -48,6 +55,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * Authoritative transactional inventory and serialized asset service.
@@ -79,6 +87,8 @@ public class InventoryService {
     private final EquipmentAssetRepository assetRepository;
     private final InventoryMovementRepository movementRepository;
     private final MaintenanceRecordRepository maintenanceRecordRepository;
+    private final BookingRepository bookingRepository;
+    private final Clock bookingClock;
     private final UserService userService;
     private final EntityManager entityManager;
 
@@ -87,6 +97,8 @@ public class InventoryService {
             EquipmentAssetRepository assetRepository,
             InventoryMovementRepository movementRepository,
             MaintenanceRecordRepository maintenanceRecordRepository,
+            BookingRepository bookingRepository,
+            Clock bookingClock,
             UserService userService,
             EntityManager entityManager
     ) {
@@ -94,6 +106,8 @@ public class InventoryService {
         this.assetRepository = assetRepository;
         this.movementRepository = movementRepository;
         this.maintenanceRecordRepository = maintenanceRecordRepository;
+        this.bookingRepository = bookingRepository;
+        this.bookingClock = bookingClock;
         this.userService = userService;
         this.entityManager = entityManager;
     }
@@ -160,6 +174,10 @@ public class InventoryService {
                     "Available quantity cannot be lower than registered AVAILABLE serialized assets ("
                             + trackedAvailableAssets + ")."
             );
+        }
+        if (delta < 0) {
+            assertNoConfirmedBookingShortfall(
+                    inv, targetAvailable + inv.getReservedQuantity() + inv.getIssuedQuantity());
         }
 
         inv.setAvailableQuantity(targetAvailable);
@@ -384,6 +402,10 @@ public class InventoryService {
                     "Insufficient unserialized " + from + " stock. Available for bulk adjustment: "
                             + Math.max(0, unserializedAvailable)
             );
+        }
+        if (from == InventoryStatus.AVAILABLE && to == InventoryStatus.RETIRED) {
+            assertNoConfirmedBookingShortfall(
+                    inv, (inv.getAvailableQuantity() - qty) + inv.getReservedQuantity() + inv.getIssuedQuantity());
         }
 
         applyBucketDelta(inv, from, -qty);
@@ -742,6 +764,10 @@ public class InventoryService {
         if (countInBucket(inv, from) < 1) {
             throw new BadRequestException("Insufficient " + from + " stock count to transition asset.");
         }
+        if (from == InventoryStatus.AVAILABLE && to == InventoryStatus.RETIRED) {
+            assertNoConfirmedBookingShortfall(
+                    inv, (inv.getAvailableQuantity() - 1) + inv.getReservedQuantity() + inv.getIssuedQuantity());
+        }
 
         applyBucketDelta(inv, from, -1);
         applyBucketDelta(inv, to, 1);
@@ -903,6 +929,42 @@ public class InventoryService {
     private void checkVersion(EquipmentInventory inv, Long expectedVersion) {
         if (expectedVersion != null && inv.getVersion() != expectedVersion) {
             throw new DuplicateResourceException("Inventory changed concurrently. Reload before saving.");
+        }
+    }
+
+    private void assertNoConfirmedBookingShortfall(EquipmentInventory inv, int resultingWorkingCapacity) {
+        LocalDate today = LocalDate.now(bookingClock);
+        List<Booking> commitments = bookingRepository.findRelevantCapacityBookings(
+                inv.getEquipmentId(),
+                List.of(BookingStatus.CONFIRMED, BookingStatus.ISSUED),
+                today,
+                today.plusYears(2),
+                today
+        );
+        if (commitments.isEmpty()) {
+            return;
+        }
+        LocalDate horizonEnd = commitments.stream()
+                .map(Booking::getEndDate)
+                .max(LocalDate::compareTo)
+                .orElse(today.plusDays(1));
+        if (!horizonEnd.isAfter(today)) {
+            horizonEnd = today.plusDays(1);
+        }
+        List<IntervalDemand> demands = commitments.stream()
+                .map(b -> new IntervalDemand(b.getStartDate(), b.getEndDate(), b.getRequestedQuantity(), b.getStatus()))
+                .toList();
+        int peakCommitted = AvailabilityCalculator.computePeakDemand(demands, today, horizonEnd, today).peakConcurrent();
+        if (peakCommitted > resultingWorkingCapacity) {
+            String refs = commitments.stream()
+                    .limit(3)
+                    .map(Booking::getBookingReference)
+                    .collect(Collectors.joining(", "));
+            throw new DuplicateResourceException(
+                    "Cannot reduce or retire healthy stock below peak confirmed booking demand (peak committed: "
+                            + peakCommitted + ", remaining capacity: " + resultingWorkingCapacity
+                            + ", active bookings: " + refs + "). Cancel or resolve affected bookings first."
+            );
         }
     }
 

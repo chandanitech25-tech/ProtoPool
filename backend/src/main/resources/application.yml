@@ -29,6 +29,9 @@ protopool:
   version: 0.2.0-SNAPSHOT
   booking:
     timezone: ${PROTOPOOL_BOOKING_TIMEZONE:Asia/Kolkata}
+    pending-expiry-hours: ${PROTOPOOL_BOOKING_PENDING_EXPIRY_HOURS:48}
+    expiry-sweep-ms: ${PROTOPOOL_BOOKING_EXPIRY_SWEEP_MS:60000}
+    expiry-scheduler-enabled: ${PROTOPOOL_BOOKING_EXPIRY_SCHEDULER_ENABLED:true}
   seed:
     demo-equipment: ${PROTOPOOL_SEED_DEMO_EQUIPMENT:false}
   cors:

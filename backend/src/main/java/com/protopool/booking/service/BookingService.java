@@ -1,13 +1,18 @@
 package com.protopool.booking.service;
 
+import com.protopool.booking.dto.BookingDtos.ApproveBookingRequest;
 import com.protopool.booking.dto.BookingDtos.AvailabilityResponse;
+import com.protopool.booking.dto.BookingDtos.BookingConflictView;
 import com.protopool.booking.dto.BookingDtos.BookingPageResponse;
 import com.protopool.booking.dto.BookingDtos.BookingResponse;
+import com.protopool.booking.dto.BookingDtos.CancelBookingRequest;
 import com.protopool.booking.dto.BookingDtos.CreateBookingRequest;
 import com.protopool.booking.dto.BookingDtos.OwnerBookingSummaryResponse;
+import com.protopool.booking.dto.BookingDtos.RejectBookingRequest;
 import com.protopool.booking.dto.BookingDtos.RentalQuoteResponse;
 import com.protopool.booking.model.Booking;
 import com.protopool.booking.model.BookingItem;
+import com.protopool.booking.model.BookingLifecycle;
 import com.protopool.booking.model.BookingStatus;
 import com.protopool.booking.repository.BookingItemRepository;
 import com.protopool.booking.repository.BookingRepository;
@@ -16,6 +21,8 @@ import com.protopool.common.exception.DuplicateResourceException;
 import com.protopool.common.exception.ForbiddenOperationException;
 import com.protopool.common.exception.ResourceNotFoundException;
 import com.protopool.equipment.EquipmentListing;
+import com.protopool.inventory.model.EquipmentInventory;
+import com.protopool.inventory.repository.EquipmentInventoryRepository;
 import com.protopool.user.model.AccountStatus;
 import com.protopool.user.model.Role;
 import com.protopool.user.model.User;
@@ -23,33 +30,42 @@ import com.protopool.user.service.UserService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.criteria.Predicate;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * Core rental booking creation and retrieval service for students and verified equipment owners.
- * Phase 5B handles PENDING booking submission, server-side monetary snapshots, duplicate prevention,
- * and isolated retrieval queries while keeping physical EquipmentInventory unchanged.
+ * Core rental booking creation, owner decision, cancellation, conflict inspection,
+ * and retrieval service for students and verified equipment owners.
  */
 @Service
 public class BookingService {
 
+    private static final Logger log = LoggerFactory.getLogger(BookingService.class);
     private static final int MAX_PAGE_SIZE = 50;
     private static final int MAX_SEARCH_LENGTH = 120;
     private static final char[] REF_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ".toCharArray();
@@ -60,34 +76,52 @@ public class BookingService {
             BookingStatus.CONFIRMED,
             BookingStatus.ISSUED
     );
+    private static final List<BookingStatus> CAPACITY_STATUSES = List.of(
+            BookingStatus.CONFIRMED,
+            BookingStatus.ISSUED
+    );
 
     private final BookingRepository bookingRepository;
     private final BookingItemRepository bookingItemRepository;
     private final BookingAvailabilityService availabilityService;
     private final RentalQuotationService quotationService;
+    private final EquipmentInventoryRepository inventoryRepository;
     private final UserService userService;
     private final EntityManager entityManager;
+    private final Clock clock;
+    private final Duration pendingExpiryDuration;
 
+    @Autowired
     public BookingService(
             BookingRepository bookingRepository,
             BookingItemRepository bookingItemRepository,
             BookingAvailabilityService availabilityService,
             RentalQuotationService quotationService,
+            EquipmentInventoryRepository inventoryRepository,
             UserService userService,
-            EntityManager entityManager
+            EntityManager entityManager,
+            Clock clock,
+            @Value("${protopool.booking.pending-expiry-hours:48}") long pendingExpiryHours
     ) {
+        if (pendingExpiryHours < 1) {
+            throw new IllegalArgumentException("protopool.booking.pending-expiry-hours must be >= 1");
+        }
         this.bookingRepository = bookingRepository;
         this.bookingItemRepository = bookingItemRepository;
         this.availabilityService = availabilityService;
         this.quotationService = quotationService;
+        this.inventoryRepository = inventoryRepository;
         this.userService = userService;
         this.entityManager = entityManager;
+        this.clock = clock;
+        this.pendingExpiryDuration = Duration.ofHours(pendingExpiryHours);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BookingResponse createBooking(String studentEmail, CreateBookingRequest request) {
         User student = requireEligibleStudent(studentEmail);
         LocalDate today = availabilityService.currentBusinessDate();
+        Instant now = clock.instant();
         int rentalDays = availabilityService.validateWindowAndQuantity(
                 request.startDate(),
                 request.endDate(),
@@ -142,6 +176,8 @@ public class BookingService {
         booking.setRefundableDepositSnapshot(quote.refundableDeposit());
         booking.setTotalEstimatedAmount(quote.totalEstimatedAmount());
         booking.setPurposeNotes(trimToNull(request.purposeNotes()));
+        booking.setRequestedAt(now);
+        booking.setExpiresAt(now.plus(pendingExpiryDuration));
 
         Booking savedBooking = bookingRepository.save(booking);
 
@@ -154,7 +190,217 @@ public class BookingService {
         item.setLineSubtotal(quote.rentalSubtotal());
 
         BookingItem savedItem = bookingItemRepository.save(item);
+        log.info("BOOKING_AUDIT action=CREATE bookingId={} ref={} actorUserId={} equipmentId={}",
+                savedBooking.getId(), savedBooking.getBookingReference(), student.getId(), listing.getId());
         return BookingResponse.from(savedBooking, List.of(savedItem));
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public BookingResponse approveBooking(Long bookingId, String ownerEmail, ApproveBookingRequest request) {
+        if (bookingId == null || bookingId < 1) {
+            throw new BadRequestException("Booking id must be positive.");
+        }
+        User owner = requireVerifiedOwnerOrClubAdmin(ownerEmail);
+        Long equipmentId = bookingRepository.findEquipmentIdByIdAndOwnerId(bookingId, owner.getId())
+                .orElseThrow(BookingService::bookingNotFound);
+
+        // Canonical lock order: EquipmentListing -> EquipmentInventory -> Booking
+        EquipmentListing listing = lockListingForBooking(equipmentId);
+        inventoryRepository.findLockedForOwner(equipmentId, owner.getId());
+        Booking booking = bookingRepository.findLockedById(bookingId)
+                .orElseThrow(BookingService::bookingNotFound);
+
+        if (!booking.getOwner().getId().equals(owner.getId())) {
+            throw bookingNotFound();
+        }
+        if (booking.getStatus() == BookingStatus.CONFIRMED) {
+            throw new DuplicateResourceException("Booking request is already confirmed.");
+        }
+        if (booking.getStatus() == BookingStatus.EXPIRED) {
+            throw new DuplicateResourceException("Booking request has expired and cannot be confirmed.");
+        }
+        checkExpectedVersion(booking, request != null ? request.version() : null, "approving");
+        if (!BookingLifecycle.isTransitionAllowed(booking.getStatus(), BookingStatus.CONFIRMED)) {
+            throw new BadRequestException(
+                    "Only PENDING booking requests can be approved (current status: " + booking.getStatus() + ")."
+            );
+        }
+
+        Instant now = clock.instant();
+        if (isPendingExpired(booking, now)) {
+            throw new DuplicateResourceException("Booking request has expired and cannot be confirmed.");
+        }
+        if (listing.getStatus() != EquipmentListing.Status.ACTIVE) {
+            throw new BadRequestException("Cannot confirm booking because equipment listing is INACTIVE.");
+        }
+
+        LocalDate today = availabilityService.currentBusinessDate();
+        if (booking.getStartDate().isBefore(today)) {
+            throw new BadRequestException(
+                    "Cannot confirm booking whose start date (" + booking.getStartDate() + ") has passed."
+            );
+        }
+
+        AvailabilityResponse availability = availabilityService.computeAvailability(
+                listing,
+                booking.getStartDate(),
+                booking.getEndDate(),
+                booking.getRequestedQuantity(),
+                today
+        );
+        if (!availability.fulfillable()) {
+            throw new DuplicateResourceException(
+                    "Insufficient available equipment capacity for [" + booking.getStartDate() + ", "
+                            + booking.getEndDate() + "). Available: " + availability.availableQuantity()
+                            + ", requested: " + booking.getRequestedQuantity() + "."
+            );
+        }
+
+        booking.setStatus(BookingStatus.CONFIRMED);
+        booking.setApprovedAt(now);
+        booking.setExpiresAt(null);
+
+        Booking saved = bookingRepository.saveAndFlush(booking);
+        List<BookingItem> items = bookingItemRepository.findByBookingIdOrderByIdAsc(saved.getId());
+        log.info("BOOKING_AUDIT action=APPROVE bookingId={} ref={} actorUserId={} equipmentId={}",
+                saved.getId(), saved.getBookingReference(), owner.getId(), equipmentId);
+        return BookingResponse.from(saved, items);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public BookingResponse rejectBooking(Long bookingId, String ownerEmail, RejectBookingRequest request) {
+        if (bookingId == null || bookingId < 1) {
+            throw new BadRequestException("Booking id must be positive.");
+        }
+        String reason = request != null ? trimToNull(request.reason()) : null;
+        if (reason == null || reason.length() < 3) {
+            throw new BadRequestException("Rejection reason is required (minimum 3 characters).");
+        }
+        User owner = requireVerifiedOwnerOrClubAdmin(ownerEmail);
+        Long equipmentId = bookingRepository.findEquipmentIdByIdAndOwnerId(bookingId, owner.getId())
+                .orElseThrow(BookingService::bookingNotFound);
+
+        lockListingForBooking(equipmentId);
+        Booking booking = bookingRepository.findLockedById(bookingId)
+                .orElseThrow(BookingService::bookingNotFound);
+
+        if (!booking.getOwner().getId().equals(owner.getId())) {
+            throw bookingNotFound();
+        }
+        if (booking.getStatus() == BookingStatus.EXPIRED) {
+            throw new DuplicateResourceException("Booking request has already expired.");
+        }
+        checkExpectedVersion(booking, request.version(), "rejecting");
+        if (!BookingLifecycle.isTransitionAllowed(booking.getStatus(), BookingStatus.REJECTED)) {
+            throw new BadRequestException(
+                    "Only PENDING booking requests can be rejected (current status: " + booking.getStatus() + ")."
+            );
+        }
+        if (isPendingExpired(booking, clock.instant())) {
+            throw new DuplicateResourceException("Booking request has expired and cannot be rejected.");
+        }
+
+        booking.setStatus(BookingStatus.REJECTED);
+        booking.setCancellationReason(reason);
+        booking.setExpiresAt(null);
+
+        Booking saved = bookingRepository.saveAndFlush(booking);
+        List<BookingItem> items = bookingItemRepository.findByBookingIdOrderByIdAsc(saved.getId());
+        log.info("BOOKING_AUDIT action=REJECT bookingId={} ref={} actorUserId={} equipmentId={}",
+                saved.getId(), saved.getBookingReference(), owner.getId(), equipmentId);
+        return BookingResponse.from(saved, items);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public BookingResponse cancelByStudent(Long bookingId, String studentEmail, CancelBookingRequest request) {
+        User student = requireEligibleStudent(studentEmail);
+        return cancelBookingInternal(bookingId, student, false, request);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public BookingResponse cancelByOwner(Long bookingId, String ownerEmail, CancelBookingRequest request) {
+        User owner = requireVerifiedOwnerOrClubAdmin(ownerEmail);
+        return cancelBookingInternal(bookingId, owner, true, request);
+    }
+
+    private BookingResponse cancelBookingInternal(
+            Long bookingId,
+            User actor,
+            boolean byOwner,
+            CancelBookingRequest request
+    ) {
+        if (bookingId == null || bookingId < 1) {
+            throw new BadRequestException("Booking id must be positive.");
+        }
+        String trimmedReason = request != null ? trimToNull(request.reason()) : null;
+        if (byOwner && (trimmedReason == null || trimmedReason.length() < 3)) {
+            throw new BadRequestException("Cancellation reason is required for owner-initiated cancellations.");
+        }
+
+        Long equipmentId = (byOwner
+                ? bookingRepository.findEquipmentIdByIdAndOwnerId(bookingId, actor.getId())
+                : bookingRepository.findEquipmentIdByIdAndStudentId(bookingId, actor.getId()))
+                .orElseThrow(BookingService::bookingNotFound);
+
+        // Canonical lock order: EquipmentListing -> EquipmentInventory -> Booking
+        EquipmentListing listing = lockListingForBooking(equipmentId);
+        inventoryRepository.findLockedForOwner(equipmentId, listing.getOwner().getId());
+        Booking booking = bookingRepository.findLockedById(bookingId)
+                .orElseThrow(BookingService::bookingNotFound);
+
+        boolean ownedByActor = byOwner
+                ? booking.getOwner().getId().equals(actor.getId())
+                : booking.getStudent().getId().equals(actor.getId());
+        if (!ownedByActor) {
+            throw bookingNotFound();
+        }
+
+        List<BookingItem> items = bookingItemRepository.findByBookingIdOrderByIdAsc(booking.getId());
+        if (booking.getStatus() == BookingStatus.CANCELLED) {
+            // Atomic & idempotent repeat cancel returns existing cancelled representation without mutation
+            return BookingResponse.from(booking, items);
+        }
+
+        checkExpectedVersion(booking, request != null ? request.version() : null, "cancelling");
+
+        if (booking.getStatus() == BookingStatus.ISSUED || booking.getStatus() == BookingStatus.RETURNED) {
+            throw new BadRequestException(
+                    "Cannot cancel a booking that is already " + booking.getStatus() + "."
+            );
+        }
+        if (!BookingLifecycle.isTransitionAllowed(booking.getStatus(), BookingStatus.CANCELLED)) {
+            throw new BadRequestException(
+                    "Cannot cancel booking in status " + booking.getStatus() + "."
+            );
+        }
+
+        LocalDate today = availabilityService.currentBusinessDate();
+        if (!byOwner && booking.getStatus() == BookingStatus.CONFIRMED && !today.isBefore(booking.getStartDate())) {
+            throw new BadRequestException(
+                    "Confirmed bookings cannot be self-cancelled once the rental period has started ("
+                            + booking.getStartDate() + "). Contact the equipment owner."
+            );
+        }
+
+        booking.setStatus(BookingStatus.CANCELLED);
+        booking.setExpiresAt(null);
+        String formattedReason = byOwner
+                ? "Cancelled by owner: " + trimmedReason
+                : (trimmedReason != null ? "Cancelled by student: " + trimmedReason : "Cancelled by student");
+        booking.setCancellationReason(formattedReason.length() > 500
+                ? formattedReason.substring(0, 500)
+                : formattedReason);
+
+        Booking saved = bookingRepository.saveAndFlush(booking);
+        log.info("BOOKING_AUDIT action=CANCEL bookingId={} ref={} actorUserId={} actorRole={} equipmentId={}",
+                saved.getId(), saved.getBookingReference(), actor.getId(), actor.getRole(), equipmentId);
+        return BookingResponse.from(saved, items);
+    }
+
+    @Transactional(readOnly = true)
+    public List<BookingConflictView> listOwnerBookingConflicts(String ownerEmail) {
+        User owner = requireVerifiedOwnerOrClubAdmin(ownerEmail);
+        return detectUpcomingOwnerConflicts(owner.getId());
     }
 
     @Transactional(readOnly = true)
@@ -273,6 +519,7 @@ public class BookingService {
         BigDecimal pendingEstimatedTotal = totals.get(BookingStatus.PENDING);
         BigDecimal activeCommittedTotal = totals.get(BookingStatus.CONFIRMED)
                 .add(totals.get(BookingStatus.ISSUED));
+        long capacityConflictCount = detectUpcomingOwnerConflicts(owner.getId()).size();
 
         return new OwnerBookingSummaryResponse(
                 totalBookings,
@@ -284,8 +531,91 @@ public class BookingService {
                 counts.get(BookingStatus.REJECTED),
                 counts.get(BookingStatus.EXPIRED),
                 pendingEstimatedTotal,
-                activeCommittedTotal
+                activeCommittedTotal,
+                capacityConflictCount
         );
+    }
+
+    private List<BookingConflictView> detectUpcomingOwnerConflicts(Long ownerId) {
+        LocalDate today = availabilityService.currentBusinessDate();
+        List<Booking> upcoming = bookingRepository.findUpcomingConfirmedByOwnerId(ownerId, today);
+        if (upcoming.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, List<Booking>> byEquipment = upcoming.stream()
+                .collect(Collectors.groupingBy(b -> b.getEquipment().getId()));
+        List<BookingConflictView> conflicts = new ArrayList<>();
+
+        for (Map.Entry<Long, List<Booking>> entry : byEquipment.entrySet()) {
+            Long eqId = entry.getKey();
+            List<Booking> confirmedList = entry.getValue();
+            EquipmentListing listing = confirmedList.get(0).getEquipment();
+            EquipmentInventory inv = inventoryRepository.findById(eqId).orElse(null);
+            int workingCapacity = resolveWorkingCapacity(listing, inv);
+
+            LocalDate minStart = confirmedList.stream().map(Booking::getStartDate).min(LocalDate::compareTo).orElse(today);
+            LocalDate maxEnd = confirmedList.stream().map(Booking::getEndDate).max(LocalDate::compareTo).orElse(today.plusDays(1));
+            List<Booking> relevantCommitments = bookingRepository.findRelevantCapacityBookings(
+                    eqId, CAPACITY_STATUSES, minStart, maxEnd, today);
+            List<AvailabilityCalculator.IntervalDemand> demands = relevantCommitments.stream()
+                    .map(b -> new AvailabilityCalculator.IntervalDemand(
+                            b.getStartDate(), b.getEndDate(), b.getRequestedQuantity(), b.getStatus()))
+                    .toList();
+
+            for (Booking b : confirmedList) {
+                int peakCommitted = AvailabilityCalculator
+                        .computePeakDemand(demands, b.getStartDate(), b.getEndDate(), today)
+                        .peakConcurrent();
+                int untrackedIssued = 0;
+                if (inv != null) {
+                    long issuedInBookings = bookingRepository.sumIssuedQuantityByEquipmentId(eqId);
+                    untrackedIssued = (int) Math.max(0L, inv.getIssuedQuantity() - issuedInBookings);
+                }
+                int effectiveCapacity = Math.max(0, workingCapacity - untrackedIssued);
+                int shortfall = peakCommitted - effectiveCapacity;
+                if (shortfall > 0) {
+                    conflicts.add(new BookingConflictView(
+                            b.getId(),
+                            b.getBookingReference(),
+                            eqId,
+                            listing.getName(),
+                            b.getStudent().getId(),
+                            b.getStudent().getFullName(),
+                            b.getStartDate(),
+                            b.getEndDate(),
+                            b.getRequestedQuantity(),
+                            effectiveCapacity,
+                            peakCommitted,
+                            shortfall,
+                            b.getStatus()
+                    ));
+                }
+            }
+        }
+        return conflicts;
+    }
+
+    private int resolveWorkingCapacity(EquipmentListing listing, EquipmentInventory inv) {
+        if (inv != null) {
+            return inv.getAvailableQuantity() + inv.getReservedQuantity() + inv.getIssuedQuantity();
+        }
+        return listing.getQuantity();
+    }
+
+    private void checkExpectedVersion(Booking booking, Long expectedVersion, String action) {
+        if (expectedVersion != null && booking.getVersion() != expectedVersion) {
+            throw new DuplicateResourceException(
+                    "Booking was modified concurrently. Reload before " + action + "."
+            );
+        }
+    }
+
+    private boolean isPendingExpired(Booking booking, Instant now) {
+        if (booking.getExpiresAt() != null) {
+            return !booking.getExpiresAt().isAfter(now);
+        }
+        Instant fallbackDeadline = booking.getRequestedAt().plus(pendingExpiryDuration);
+        return !fallbackDeadline.isAfter(now);
     }
 
     private User requireEligibleStudent(String email) {
@@ -347,7 +677,22 @@ public class BookingService {
             throw new ForbiddenOperationException("Account verification required before accessing owner bookings.");
         }
         List<BookingItem> items = bookingItemRepository.findByBookingIdOrderByIdAsc(booking.getId());
-        return BookingResponse.from(booking, items);
+        int shortfall = computeConfirmedShortfall(booking);
+        return BookingResponse.from(booking, items, shortfall > 0, shortfall);
+    }
+
+    private int computeConfirmedShortfall(Booking booking) {
+        if (booking.getStatus() != BookingStatus.CONFIRMED) {
+            return 0;
+        }
+        LocalDate today = availabilityService.currentBusinessDate();
+        if (!booking.getEndDate().isAfter(today)) {
+            return 0;
+        }
+        AvailabilityResponse avail = availabilityService.computeAvailability(
+                booking.getEquipment(), booking.getStartDate(), booking.getEndDate(), 1, today);
+        int effectiveCapacity = Math.max(0, avail.workingCapacity() - avail.untrackedIssuedQuantity());
+        return Math.max(0, avail.peakConcurrentReservedQuantity() - effectiveCapacity);
     }
 
     private BookingPageResponse toBookingPageResponse(Page<Booking> pageResult, int page, int size) {
@@ -361,8 +706,21 @@ public class BookingService {
                 .stream()
                 .collect(Collectors.groupingBy(item -> item.getBooking().getId()));
 
+        Map<Long, Integer> shortfalls = new HashMap<>();
+        for (Booking b : bookings) {
+            if (b.getStatus() == BookingStatus.CONFIRMED) {
+                int s = computeConfirmedShortfall(b);
+                if (s > 0) {
+                    shortfalls.put(b.getId(), s);
+                }
+            }
+        }
+
         List<BookingResponse> mapped = bookings.stream()
-                .map(b -> BookingResponse.from(b, itemsByBookingId.getOrDefault(b.getId(), List.of())))
+                .map(b -> {
+                    int s = shortfalls.getOrDefault(b.getId(), 0);
+                    return BookingResponse.from(b, itemsByBookingId.getOrDefault(b.getId(), List.of()), s > 0, s);
+                })
                 .toList();
         return new BookingPageResponse(mapped, page, size, pageResult.getTotalPages(), pageResult.getTotalElements());
     }

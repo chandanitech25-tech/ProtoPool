@@ -46,14 +46,15 @@ public class BookingAvailabilityService {
             EquipmentService equipmentService,
             EquipmentInventoryRepository inventoryRepository,
             BookingRepository bookingRepository,
-            @Value("${protopool.booking.timezone:Asia/Kolkata}") String timezoneId
+            @Value("${protopool.booking.timezone:Asia/Kolkata}") String timezoneId,
+            Clock clock
     ) {
         this(
                 equipmentService,
                 inventoryRepository,
                 bookingRepository,
                 ZoneId.of(timezoneId),
-                Clock.system(ZoneId.of(timezoneId))
+                clock
         );
     }
 
@@ -73,6 +74,10 @@ public class BookingAvailabilityService {
 
     public LocalDate currentBusinessDate() {
         return LocalDate.now(clock.withZone(businessZone));
+    }
+
+    public java.time.Instant currentInstant() {
+        return clock.instant();
     }
 
     public AvailabilityResponse checkAvailability(

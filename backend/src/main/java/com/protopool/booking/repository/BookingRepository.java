@@ -2,15 +2,18 @@ package com.protopool.booking.repository;
 
 import com.protopool.booking.model.Booking;
 import com.protopool.booking.model.BookingStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
@@ -29,6 +32,47 @@ public interface BookingRepository extends JpaRepository<Booking, Long>, JpaSpec
     @EntityGraph(attributePaths = {"student", "owner", "equipment", "equipment.category"})
     @Query("SELECT b FROM Booking b WHERE UPPER(b.bookingReference) = UPPER(:bookingReference)")
     Optional<Booking> findDetailedByBookingReference(@Param("bookingReference") String bookingReference);
+
+    @Query("SELECT b.equipment.id FROM Booking b WHERE b.id = :id AND b.owner.id = :ownerId")
+    Optional<Long> findEquipmentIdByIdAndOwnerId(@Param("id") Long id, @Param("ownerId") Long ownerId);
+
+    @Query("SELECT b.equipment.id FROM Booking b WHERE b.id = :id AND b.student.id = :studentId")
+    Optional<Long> findEquipmentIdByIdAndStudentId(@Param("id") Long id, @Param("studentId") Long studentId);
+
+    @Query("SELECT b.equipment.id FROM Booking b WHERE b.id = :id")
+    Optional<Long> findEquipmentIdById(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT b FROM Booking b WHERE b.id = :id")
+    Optional<Booking> findLockedById(@Param("id") Long id);
+
+    @Query("""
+            SELECT b.id FROM Booking b
+            WHERE b.status = com.protopool.booking.model.BookingStatus.PENDING
+              AND (
+                    (b.expiresAt IS NOT NULL AND b.expiresAt <= :now)
+                    OR (b.expiresAt IS NULL AND b.requestedAt <= :fallbackCutoff)
+                  )
+            ORDER BY b.id ASC
+            """)
+    List<Long> findDuePendingBookingIds(
+            @Param("now") Instant now,
+            @Param("fallbackCutoff") Instant fallbackCutoff,
+            Pageable pageable
+    );
+
+    @EntityGraph(attributePaths = {"student", "owner", "equipment", "equipment.category"})
+    @Query("""
+            SELECT b FROM Booking b
+            WHERE b.owner.id = :ownerId
+              AND b.status = com.protopool.booking.model.BookingStatus.CONFIRMED
+              AND b.endDate > :today
+            ORDER BY b.startDate ASC, b.id ASC
+            """)
+    List<Booking> findUpcomingConfirmedByOwnerId(
+            @Param("ownerId") Long ownerId,
+            @Param("today") LocalDate today
+    );
 
     @Override
     @EntityGraph(attributePaths = {"student", "owner", "equipment", "equipment.category"})

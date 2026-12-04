@@ -116,5 +116,17 @@ Detailed lifecycle & sweep-line documentation: [BOOKING_ARCHITECTURE.md](BOOKING
 | `GET` | `/api/v1/bookings/{id}` | Booking `student` or verified `owner` | Fetches full booking detail with line items (`404` for unrelated users) |
 | `GET` | `/api/v1/bookings/reference/{bookingReference}` | Booking `student` or verified `owner` | Fetches full booking detail by unique `bookingReference` (`404` for unrelated users) |
 | `GET` | `/api/v1/owner/bookings` | Verified `OWNER` / `CLUB_ADMIN` | Lists owner's incoming bookings with `?status=&equipmentId=&startDateFrom=&endDateTo=&q=&sort=&page=0&size=12` |
-| `GET` | `/api/v1/owner/bookings/summary` | Verified `OWNER` / `CLUB_ADMIN` | Returns status counts (`PENDING`, `CONFIRMED`, `ISSUED`, `RETURNED`, `CANCELLED`, `REJECTED`, `EXPIRED`) and `INR` pending/active totals |
+| `GET` | `/api/v1/owner/bookings/summary` | Verified `OWNER` / `CLUB_ADMIN` | Returns status counts (`PENDING`, `CONFIRMED`, `ISSUED`, `RETURNED`, `CANCELLED`, `REJECTED`, `EXPIRED`), `INR` pending/active totals, and `capacityConflictCount` |
+
+## 10. Booking Approval, Rejection, Cancellation & Scheduled Expiry (Phase 5C)
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `POST` | `/api/v1/owner/bookings/{id}/approve` | Verified `OWNER` / `CLUB_ADMIN` (booking owner) | Atomically validates non-expired `PENDING` state, active listing, optional `@Version`, and fresh `READ_COMMITTED` sweep-line capacity under `PESSIMISTIC_WRITE` (`EquipmentListing -> EquipmentInventory -> Booking`) before transitioning `PENDING -> CONFIRMED` (`409` on duplicate confirm, expiry, stale version, or capacity conflict) |
+| `POST` | `/api/v1/owner/bookings/{id}/reject` | Verified `OWNER` / `CLUB_ADMIN` (booking owner) | Transitions `PENDING -> REJECTED` with mandatory `reason` (`3..500` chars) visible to the student; preserves price snapshots and physical inventory |
+| `POST` | `/api/v1/bookings/{id}/cancel` | Active `STUDENT` (booking student) | Idempotently cancels `PENDING` or pre-start `CONFIRMED` booking (`today < startDate` for `CONFIRMED`), releasing sweep-line date capacity without touching physical inventory; blocks self-cancellation once rental starts (`today >= startDate`) or for `ISSUED`/`RETURNED` |
+| `POST` | `/api/v1/owner/bookings/{id}/cancel` | Verified `OWNER` / `CLUB_ADMIN` (booking owner) | Idempotently cancels `PENDING` or `CONFIRMED` booking prior to `ISSUED` pickup with mandatory owner `reason` (`Cancelled by owner: ...`) |
+| `GET` | `/api/v1/owner/bookings/conflicts` | Verified `OWNER` / `CLUB_ADMIN` | Lists upcoming `CONFIRMED` reservations impacted by physical damage/maintenance stock drops (`workingCapacity < peakCommitted`) without silently cancelling them |
+| `POST` | `/api/v1/admin/bookings/expire-pending` | `PLATFORM_ADMIN` | Manually triggers the concurrency-safe pending booking expiry sweep (`BookingExpiryService`) |
+
 

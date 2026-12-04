@@ -1,7 +1,7 @@
 # ProtoPool — Phase 5A: Rental Booking Architecture, Date Availability & Sweep-Line DSA
 
 > **Tagline:** *"Don't buy innovation. Share it."*  
-> **Scope:** Phase 5A & 5B — Normalized booking foundation (`bookings`, `booking_items`, `waitlist_queue`), additive migration `V005__rental_bookings.sql`, start-inclusive/end-exclusive date availability engine (`Asia/Kolkata`), `O(n log n)` sweep-line demand algorithm, BigDecimal quotation & immutable booking snapshots, duplicate/concurrency-safe `PENDING` creation, FIFO waitlist model, and isolated student/owner retrieval APIs.
+> **Scope:** Phase 5A–5C — Normalized booking foundation (`bookings`, `booking_items`, `waitlist_queue`), additive migration `V005__rental_bookings.sql`, start-inclusive/end-exclusive date availability engine (`Asia/Kolkata`), `O(n log n)` sweep-line demand algorithm, BigDecimal quotation & immutable booking snapshots, concurrency-safe `PENDING` creation, owner approval/rejection, student/owner cancellation, automatic scheduled expiry, and physical stock conflict protection.
 
 ---
 
@@ -96,49 +96,64 @@ Naive sum adds `2 + 2 = 4 > 3` and falsely claims **0 availability**, even thoug
 
 ---
 
-## 8. Phase 5B Booking Request Creation, Snapshot Immutability & Concurrency Strategy
+## 8. Phase 5B & 5C: State Transitions, Locking, Isolation, Idempotency & Scheduled Expiry
 
-Implemented in `BookingService`, `StudentBookingController`, and `OwnerBookingController`:
+Implemented across `BookingService.java`, `BookingExpiryService.java`, `BookingExpiryScheduler.java`, `StudentBookingController.java`, `OwnerBookingController.java`, `AdminBookingController.java`, and `InventoryService.java`:
 
-1. **Canonical Lock Order Extension (Zero Deadlocks):**
+1. **Booking Lifecycle & Valid Transitions (`BookingLifecycle.java`):**
+   - **Phase 5C Enabled:** `PENDING -> CONFIRMED`, `PENDING -> REJECTED`, `PENDING -> CANCELLED`, `PENDING -> EXPIRED`, and `CONFIRMED -> CANCELLED`.
+   - **Reserved for Phase 5G:** `CONFIRMED -> ISSUED` and `ISSUED -> RETURNED` (blocked from cancellation).
+   - Every mutation validates `BookingLifecycle.isTransitionAllowed(current, target)` and checks optional optimistic `@Version` (`409 Conflict` on stale updates).
+2. **Database Locking & Canonical Lock Order (`PESSIMISTIC_WRITE`):**
    $$\texttt{EquipmentListing} \prec \texttt{EquipmentInventory} \prec \texttt{EquipmentAsset} \prec \texttt{MaintenanceRecord} \prec \texttt{Booking}$$
-   - `POST /api/v1/bookings` acquires **`LockModeType.PESSIMISTIC_WRITE` on parent `EquipmentListing`** *first*, serializing concurrent requests for the same equipment ID alongside `EquipmentService.edit(...)` and `InventoryService` stock/maintenance mutations.
-   - For future multi-equipment project bookings, `equipmentId` locks MUST be acquired in **strictly ascending ID order (`eqId1 < eqId2 < ...`)**.
-2. **Duplicate & Simultaneous Submission Guard (Database-Backed Idempotency):**
-   - While holding the `PESSIMISTIC_WRITE` lock on `EquipmentListing`, `BookingService` queries `BookingRepository.existsActiveDuplicateForWindow(studentId, equipmentId, startDate, endDate, [PENDING, CONFIRMED, ISSUED])`.
-   - Accidental repeat button clicks, browser refreshes, network retries, and 8-thread simultaneous identical HTTP POSTs serialize cleanly: the first creates `1` `PENDING` `Booking` + `1` `BookingItem`, and all duplicates return **`409 Conflict` (`DuplicateResourceException`)**.
-   - Legitimate repeat bookings on **different dates**, **other equipment**, or after **`CANCELLED` / `REJECTED` / `EXPIRED` / `RETURNED`** terminal states remain permitted.
-3. **Immutable Monetary Snapshots (`dailyRateSnapshot`, `rentalSubtotal`, `refundableDepositSnapshot`, `totalEstimatedAmount`):**
-   - Server computes rates via `RentalQuotationService` (`BigDecimal`, scale `2`, `RoundingMode.HALF_UP`) and persists exact snapshots on **both `Booking` and `BookingItem`** (`client`-submitted totals/prices are ignored).
-   - Subsequent owner edits to `EquipmentListing.dailyRate` or `deposit` never mutate historical booking snapshots.
-4. **Physical Inventory & Stock-Drop Consistency Policy:**
-   - Creating a `PENDING` booking does **not** deduct `EquipmentInventory.availableQuantity` or increment `reservedQuantity` (capacity stays uncommitted until explicit Phase 5C owner approval).
-   - Because `BookingAvailabilityService` reads live `EquipmentInventory` (`available + reserved + issued`, excluding `DAMAGED`/`MAINTENANCE`/`RETIRED`), if an owner later puts hardware into maintenance or marks damage before approval, pending/future availability automatically reflects the reduced healthy pool.
-5. **Phase 5B Endpoints & Strict Access Isolation:**
-   - `POST /api/v1/bookings` (`ACTIVE` `STUDENT` only; blocks self-booking, suspended/unverified owners, inactive listings, invalid windows/quantities) -> `201 Created` (`PP-YYYYMMDD-XXXXXXXX`).
-   - `GET /api/v1/bookings`, `GET /api/v1/bookings/{id}`, `GET /api/v1/bookings/reference/{bookingReference}` -> paginated, deterministic sort (`requestedAt DESC, id DESC` or `startDate`), third parties receive `404` to prevent enumeration.
-   - `GET /api/v1/owner/bookings`, `GET /api/v1/owner/bookings/summary` -> verified `OWNER`/`CLUB_ADMIN` only, scoped by `owner.id` with status counts and `INR` pending/active totals.
+   - `createBooking`, `approveBooking`, `rejectBooking`, `cancelBookingInternal`, and `BookingExpiryService.expireSingleBooking` all lock parent `EquipmentListing` (`SELECT ... FOR UPDATE`) before touching inventory or booking rows, preventing AB-BA deadlocks with `EquipmentService.edit(...)` and `InventoryService` stock/maintenance mutations.
+   - Multi-thread safety never relies solely on JVM `synchronized` locks — all serialization is enforced by database row locks in MySQL/InnoDB & H2.
+3. **Transaction Isolation (`READ_COMMITTED`) vs MySQL `REPEATABLE READ` Stale Snapshots:**
+   - MySQL InnoDB defaults to `REPEATABLE READ`, where an early non-locking `SELECT` (such as reading `users` for auth checks) creates a frozen MVCC read view snapshot. If a transaction then waits on `EquipmentListing FOR UPDATE` while a sibling commits a competing confirmation, an ordinary subsequent `SELECT` under `REPEATABLE READ` would miss the newly committed confirmation.
+   - All booking write transactions (`createBooking`, `approveBooking`, `rejectBooking`, `cancelBookingInternal`, and `BookingExpiryService` `REQUIRES_NEW` expiry transactions) explicitly use `@Transactional(isolation = Isolation.READ_COMMITTED)` + scalar ID lookups prior to `PESSIMISTIC_WRITE` entity loading, ensuring post-lock availability queries always observe current committed booking data.
+4. **ACID Properties & Transaction Rollback:**
+   - **Atomicity:** Validation + capacity sweep-line + booking state/timestamp transition + `BookingItem` creation commit or roll back together. Failed approvals (`409` capacity shortfall, `409` expired, `400` inactive listing, `409` stale version) leave rows untouched in `PENDING`.
+   - **Consistency:** Confirmed concurrent overlaps never exceed healthy physical `workingCapacity`, historical monetary snapshots stay frozen, and `CONFIRMED` capacity is released atomically once on cancellation.
+   - **Isolation & Durability:** `READ_COMMITTED` + `PESSIMISTIC_WRITE` prevent lost updates and dirty/non-repeatable mutation races; committed states (`expiresAt`, `CONFIRMED`, `EXPIRED`, `CANCELLED`) survive MySQL restarts.
+5. **Idempotency & Rejection/Cancellation Rules:**
+   - **Creation (`createBooking`):** Under `EquipmentListing` lock, `existsActiveDuplicateForWindow` blocks repeated clicks, browser refreshes, retries, and concurrent duplicate submissions with `409 Conflict` while allowing terminal history rebooks and non-identical dates.
+   - **Approval (`approveBooking`):** Repeated approve calls return `409 Conflict` (`Booking request is already confirmed`); expired `PENDING` requests return `409 Conflict`.
+   - **Rejection (`rejectBooking`):** Owner/authorized `CLUB_ADMIN` only, mandatory `reason` (`3..500` chars) visible to student, zero physical stock changes.
+   - **Cancellation (`cancelByStudent` / `cancelByOwner`):** `CANCELLED -> CANCELLED` is atomic and idempotent (`200 OK`, no double capacity release). Student cannot self-cancel a `CONFIRMED` booking once `today >= startDate` (`ISSUED`/`RETURNED` always rejected with `400`). Owner cancellations require a mandatory reason (`Cancelled by owner: ...`).
+6. **Scheduled Expiry (`BookingExpiryService.java` + `BookingExpiryScheduler.java`):**
+   - Configurable `protopool.booking.pending-expiry-hours` (default `48`) persists `expires_at` (`TIMESTAMP(6)`) using injectable `Clock` (`Asia/Kolkata`).
+   - `BookingExpiryScheduler` runs periodically (`protopool.booking.expiry-sweep-ms`, disabled in H2 tests via `protopool.booking.expiry-scheduler-enabled=false` so tests control time deterministically via `BookingExpiryService.expireDuePendingBookingsAt(Instant)`).
+   - Each overdue row is expired inside its own `PROPAGATION_REQUIRES_NEW` + `ISOLATION_READ_COMMITTED` transaction holding `EquipmentListing -> Booking` `PESSIMISTIC_WRITE`, so parallel schedulers or concurrent owner approvals never conflict (`CONFIRMED` bookings are never auto-expired).
+7. **Physical Inventory vs Date-Based Reservation Consistency (`InventoryService.java`):**
+   - Future `CONFIRMED` bookings do **NOT** subtract `EquipmentInventory.availableQuantity` or move units into physical `RESERVED` (so non-overlapping earlier slots remain bookable and physical inventory never double-counts).
+   - Voluntary stock shrinkage (`EquipmentService.edit` decreasing quantity or direct `AVAILABLE -> RETIRED` in `InventoryService.adjustStock`) is blocked (`409 Conflict`) if it would drop `workingCapacity` below peak `CONFIRMED`/`ISSUED` commitment.
+   - Genuine **safety-related damage reporting (`to == DAMAGED`) and emergency `MAINTENANCE` creation** are **never blocked** and **never silently cancel existing confirmed bookings**; instead, shortfall reservations surface explicitly via `GET /api/v1/owner/bookings/conflicts`, `OwnerBookingSummaryResponse.capacityConflictCount`, and `BookingResponse.capacityConflict` / `capacityShortfall`.
 
 ---
 
 ## 9. Hinglish Quick Summary
 
-- **Availability kaise nikalti hai?** Sirf healthy physical units (`available + reserved + issued`) count hoti hain — `damaged`, `maintenance`, aur `retired` alag rakhi jaati hain. Phir `CONFIRMED` aur `ISSUED` bookings ke dates par **Sweep-Line algorithm ($O(n \log n)$)** chala kar exact maximum overlap (`peakConcurrent`) nikaalte hain, taaki non-overlapping dates (jaise 10–13 aur 13–16) same machine ko reuse kar sakein!
-- **Overdue equipment ka rule:** Agar koi `ISSUED` equipment apni `endDate` ke baad bhi return nahi hua hai, toh system usko aane wali future dates ke liye busy maan kar chalta hai jab tak `RETURNED` na ho jaaye.
-- **`PENDING` booking creation & Price Snapshot (Phase 5B):** Student `POST /api/v1/bookings` bhejta hai toh server `EquipmentListing` par `PESSIMISTIC_WRITE` lock laga kar duplicate active window check + live availability verify karta hai, aur server-calculated `dailyRate`, `deposit`, aur `totalEstimatedAmount` ko booking mein **freeze (snapshot)** kar deta hai — taaki baad mein owner rent badhaye toh purani booking ka rate change na ho! Physical stock `PENDING` par change nahi hota.
-- **Double-click ya simultaneous request protection:** Ek student same equipment + same dates par multiple parallel requests bhej de toh lock ke kaaran sirf **1** `PENDING` booking banti hai aur baaki ko clean `409 Conflict` milta hai. Cancelled/returned ya doosri dates ke liye nayi booking allowed rehti hai!
+- **Availability & Sweep-Line:** Healthy physical units (`available + reserved + issued`) mein se `CONFIRMED` + `ISSUED` bookings ka `O(n log n)` sweep-line peak overlap nikaalte hain. `PENDING` aur `CANCELLED`/`REJECTED`/`EXPIRED` capacity consume nahi karte.
+- **Owner Approval (`PENDING -> CONFIRMED`):** Owner jab approve karta hai toh `EquipmentListing -> EquipmentInventory -> Booking` par `PESSIMISTIC_WRITE` lock + `READ_COMMITTED` isolation lagta hai, deadline & active status check hota hai, aur fresh sweep-line availability verify karke booking confirm hoti hai — purana price snapshot change nahi hota!
+- **Reject & Cancel Rules:** Reject karte waqt owner ko reason dena mandatory hai jo student dekh sakta hai. Student `PENDING` ya pickup date se pehle `CONFIRMED` booking cancel kar sakta hai (idempotent retry = safe `200 OK`); rental start hone ke baad `CONFIRMED` par sirf owner mandatory reason ke saath cancel kar sakta hai. `ISSUED`/`RETURNED` kabhi cancel nahi ho sakte.
+- **Automatic Expiry & Concurrency:** Har `PENDING` request ki `expires_at` MySQL mein save hoti hai (`48h` default via injectable `Clock`). Server restart ke baad bhi expired requests confirm nahi ho saktin aur scheduler unhe `REQUIRES_NEW` isolated locks se safely `EXPIRED` mark karta hai.
+- **Stock Damage vs Retire Consistency:** Owner agar emergency damage/maintenance report kare toh system block nahi karta aur na hi student ki `CONFIRMED` booking chupchap cancel karta hai — balki `/api/v1/owner/bookings/conflicts` aur summary par alert dikha deta hai! Par bina wajah healthy stock retire (`AVAILABLE -> RETIRED`) karna jab confirmed bookings active hon, block (`409`) hota hai.
 
 ---
 
 ## 10. Viva Questions & Answers
 
 1. **Q: Why is summing all bookings that overlap `[startDate, endDate)` wrong?**  
-   **A:** Two overlapping sub-bookings inside your window might NOT overlap *each other* (e.g., Dec 10–12 and Dec 14–16 inside a Dec 10–17 query). Summing `2 + 2 = 4` double-counts sequential reuses of the exact same hardware, whereas the **Sweep-Line** computes the true maximum simultaneous demand (`2`) in $O(n \log n)$.
+   **A:** Two overlapping sub-bookings inside your window might NOT overlap *each other* (e.g., Dec 10-12 and Dec 14-16 inside a Dec 10-17 query). Summing `2 + 2 = 4` double-counts sequential reuses of the exact same hardware, whereas the **Sweep-Line** computes the true maximum simultaneous demand (`2`) in $O(n \log n)$ time and $O(n)$ space.
 2. **Q: Why does `[startDate, endDate)` sort `-qty` events before `+qty` events on the same date?**  
-   **A:** Under start-inclusive, end-exclusive intervals, a booking ending on Dec 13 frees hardware *before* a new booking starting on Dec 13 takes it. Processing `-qty` before `+qty` ensures back-to-back handovers never create a false peak spike.
-3. **Q: How do you avoid double-counting `EquipmentInventory.reservedQuantity` alongside the `bookings` table?**  
-   **A:** Physical working capacity sums `available + reserved + issued`, and future/active `CONFIRMED`/`ISSUED` bookings are subtracted via the sweep-line against that total working pool — preventing `reserved` from being deducted twice while also isolating damaged/maintenance/retired hardware.
-4. **Q: Why store price snapshots in `bookings` and `booking_items` instead of reading `EquipmentListing.dailyRate` dynamically?**  
-   **A:** Rental rates and deposits can be updated by owners at any time. Storing immutable snapshots (`daily_rate_snapshot`, `rental_subtotal`, `refundable_deposit_snapshot`, `total_estimated_amount`) guarantees accounting auditability and ensures a student pays the exact amount quoted at submission time.
-5. **Q: How does Phase 5B prevent double-clicks and simultaneous identical booking requests without altering physical inventory?**  
-   **A:** `BookingService.createBooking` acquires a database `PESSIMISTIC_WRITE` lock on `EquipmentListing` (preserving canonical lock order) before checking `existsActiveDuplicateForWindow` (`PENDING`, `CONFIRMED`, `ISSUED`) and sweep-line availability. Thus concurrent threads execute serially for that equipment, creating at most one booking while returning `409 Conflict` for duplicates—all while keeping `EquipmentInventory` untouched during `PENDING`.
+   **A:** Under start-inclusive, end-exclusive intervals, a booking ending on Dec 13 frees hardware *before* a new booking starting on Dec 13 takes it. Processing `-qty` before `+qty` guarantees zero false boundary spikes.
+3. **Q: Why can MySQL `REPEATABLE READ` cause stale availability checks even WITH `PESSIMISTIC_WRITE` on `EquipmentListing`?**  
+   **A:** Under InnoDB `REPEATABLE READ`, the MVCC read-view snapshot begins on the transaction's *first plain SELECT* (e.g., loading the user account). If Thread A waits on `EquipmentListing FOR UPDATE` while Thread B commits a `CONFIRMED` booking, Thread A's later non-locking `SELECT ... FROM bookings` would read from its older snapshot unless it uses `READ_COMMITTED` isolation (like ProtoPool's `@Transactional(isolation = Isolation.READ_COMMITTED)`).
+4. **Q: What is the difference between a Race Condition, Critical Section, and Canonical Lock Ordering?**  
+   **A:** A **race condition** happens when two threads interleave checking availability and confirming two overlapping bookings (double booking). The availability-check + status-update block is the **critical section**, protected at the DB row level via `PESSIMISTIC_WRITE`. Always acquiring locks in one global hierarchy (`EquipmentListing -> EquipmentInventory -> EquipmentAsset -> MaintenanceRecord -> Booking`) prevents **AB-BA deadlocks**.
+5. **Q: Why don't we deduct `EquipmentInventory.availableQuantity` when a future booking becomes `CONFIRMED`?**  
+   **A:** Suppose today is Dec 4 and a booking is confirmed for Dec 20-23. Subtracting physical `AVAILABLE` today would wrongly prevent someone from booking that idle hardware on Dec 5-8! Physical buckets track hardware custody *right now*; date-based sweep-line tracks future time windows separately.
+6. **Q: How is `BookingExpiryService` safe across server restarts and multiple scheduler instances?**  
+   **A:** `expires_at` is persisted in MySQL (`bookings`), not kept in RAM, so expiry survives restarts. Each candidate booking executes inside a `REQUIRES_NEW` (`READ_COMMITTED`) transaction that locks `EquipmentListing -> Booking` with `PESSIMISTIC_WRITE` and re-verifies `status == PENDING && expired`, making concurrent scheduler ticks and approval races 100% idempotent and mutually exclusive.
+7. **Q: Why is cancellation idempotent (`CANCELLED -> CANCELLED` returns `200 OK`) while duplicate confirmation returns `409 Conflict`?**  
+   **A:** A student clicking "Cancel" twice wants the booking cancelled; repeating an already-completed cancellation safely returns the final `CANCELLED` state without modifying capacity or version. By contrast, duplicate confirmation or confirming an expired request signals a state conflict (`409`) so callers know the transition did not just re-reserve capacity.

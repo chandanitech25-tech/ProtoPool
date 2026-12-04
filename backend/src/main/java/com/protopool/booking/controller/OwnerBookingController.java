@@ -1,23 +1,33 @@
 package com.protopool.booking.controller;
 
+import com.protopool.booking.dto.BookingDtos.ApproveBookingRequest;
+import com.protopool.booking.dto.BookingDtos.BookingConflictView;
 import com.protopool.booking.dto.BookingDtos.BookingPageResponse;
+import com.protopool.booking.dto.BookingDtos.BookingResponse;
+import com.protopool.booking.dto.BookingDtos.CancelBookingRequest;
 import com.protopool.booking.dto.BookingDtos.OwnerBookingSummaryResponse;
+import com.protopool.booking.dto.BookingDtos.RejectBookingRequest;
 import com.protopool.booking.model.BookingStatus;
 import com.protopool.booking.service.BookingService;
 import com.protopool.common.api.ApiResponse;
+import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.security.Principal;
 import java.time.LocalDate;
+import java.util.List;
 
 /**
- * Verified owner and club admin endpoints for viewing incoming rental booking requests.
- * Approval, rejection, cancellation, and handoff mutations are deferred to later Phase 5 steps.
+ * Verified owner and club admin endpoints for viewing and acting on rental booking requests
+ * (confirmation, rejection, owner cancellation, summary counts, and physical stock conflict alerts).
  */
 @RestController
 @RequestMapping("/api/v1/owner/bookings")
@@ -54,6 +64,50 @@ public class OwnerBookingController {
         return ApiResponse.ok(
                 "Owner booking summary retrieved.",
                 bookingService.getOwnerBookingSummary(principal.getName())
+        );
+    }
+
+    @GetMapping("/conflicts")
+    public ApiResponse<List<BookingConflictView>> getConflicts(Principal principal) {
+        return ApiResponse.ok(
+                "Owner booking capacity conflicts retrieved.",
+                bookingService.listOwnerBookingConflicts(principal.getName())
+        );
+    }
+
+    @PostMapping("/{bookingId}/approve")
+    public ApiResponse<BookingResponse> approveBooking(
+            @PathVariable Long bookingId,
+            @Valid @RequestBody(required = false) ApproveBookingRequest request,
+            Principal principal
+    ) {
+        return ApiResponse.ok(
+                "Booking confirmed.",
+                bookingService.approveBooking(bookingId, principal.getName(), request)
+        );
+    }
+
+    @PostMapping("/{bookingId}/reject")
+    public ApiResponse<BookingResponse> rejectBooking(
+            @PathVariable Long bookingId,
+            @Valid @RequestBody RejectBookingRequest request,
+            Principal principal
+    ) {
+        return ApiResponse.ok(
+                "Booking rejected.",
+                bookingService.rejectBooking(bookingId, principal.getName(), request)
+        );
+    }
+
+    @PostMapping("/{bookingId}/cancel")
+    public ApiResponse<BookingResponse> cancelBooking(
+            @PathVariable Long bookingId,
+            @Valid @RequestBody(required = false) CancelBookingRequest request,
+            Principal principal
+    ) {
+        return ApiResponse.ok(
+                "Booking cancelled by owner.",
+                bookingService.cancelByOwner(bookingId, principal.getName(), request)
         );
     }
 }

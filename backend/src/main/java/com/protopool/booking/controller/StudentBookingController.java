@@ -2,6 +2,7 @@ package com.protopool.booking.controller;
 
 import com.protopool.booking.dto.BookingDtos.BookingPageResponse;
 import com.protopool.booking.dto.BookingDtos.BookingResponse;
+import com.protopool.booking.dto.BookingDtos.CancelBookingRequest;
 import com.protopool.booking.dto.BookingDtos.CreateBookingRequest;
 import com.protopool.booking.model.BookingStatus;
 import com.protopool.booking.service.BookingService;
@@ -84,6 +85,19 @@ public class StudentBookingController {
         return ApiResponse.ok(
                 "Booking details retrieved.",
                 bookingService.getBookingById(bookingId, principal.getName())
+        );
+    }
+
+    @PostMapping("/{bookingId}/cancel")
+    @PreAuthorize("hasRole('STUDENT')")
+    public ApiResponse<BookingResponse> cancelMyBooking(
+            @PathVariable Long bookingId,
+            @Valid @RequestBody(required = false) CancelBookingRequest request,
+            Principal principal
+    ) {
+        return ApiResponse.ok(
+                "Booking cancelled.",
+                bookingService.cancelByStudent(bookingId, principal.getName(), request)
         );
     }
 }
