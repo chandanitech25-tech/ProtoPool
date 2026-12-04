@@ -1,10 +1,11 @@
 # ProtoPool database guide
 
-ProtoPool mein ab **13 active MySQL tables** hain (including `V005__rental_bookings.sql`):
+ProtoPool mein Phase 2–5A ki **13 base tables** + Phase 5G (`V006__equipment_custody_and_qr.sql`) ki **4 additive custody tables** = **17 tables architecture** hai:
 - **Phase 2 baseline ([schema.sql](../database/schema.sql)):** `users` aur `verification_requests`.
 - **Phase 3 marketplace migration ([V003__equipment_marketplace.sql](../database/migrations/V003__equipment_marketplace.sql)):** `equipment_categories`, `equipment_listings`, `equipment_specifications`, aur `equipment_wishlist`.
 - **Phase 4 inventory & maintenance migration ([V004__inventory_management.sql](../database/migrations/V004__inventory_management.sql)):** `equipment_inventory`, `equipment_assets`, `inventory_movements`, aur `maintenance_records`.
-- **Phase 5 booking & FIFO waitlist migration ([V005__rental_bookings.sql](../database/migrations/V005__rental_bookings.sql)):** `bookings`, `booking_items`, aur `waitlist_queue` (`idx_waitlist_fifo (equipment_id, status, joined_at, id)` & `idx_waitlist_student (student_id, status, joined_at)`). No extra Phase 5D DDL required (`ddl-auto=validate` verified).
+- **Phase 5A booking & FIFO waitlist migration ([V005__rental_bookings.sql](../database/migrations/V005__rental_bookings.sql)):** `bookings`, `booking_items`, aur `waitlist_queue` (`idx_waitlist_fifo (equipment_id, status, joined_at, id)` & `idx_waitlist_student (student_id, status, joined_at)`).
+- **Phase 5G QR handover, asset assignment & return inspection migration ([V006__equipment_custody_and_qr.sql](../database/migrations/V006__equipment_custody_and_qr.sql)):** `booking_handover_tokens`, `booking_asset_assignments`, `booking_return_inspections`, aur `equipment_custody_events`. Run with MySQL DBA account (`mysql -u root -p protopool < database/migrations/V006__equipment_custody_and_qr.sql`) before running MySQL `ddl-auto=validate` checks.
 - **Future blueprint:** [future-schema.sql](../database/future-schema.sql) Phases 6–7 (COA specs, analytics) ke liye hai.
 
 ## Local MySQL setup
@@ -122,6 +123,15 @@ erDiagram
 | `equipment_assets` | `PRIMARY KEY (id)`, `UNIQUE (asset_code)` (`uq_asset_code`), `FK (equipment_id)`, `status`/`condition_grade` checks, `@Version`, indexes `(equipment_id, status)` and `(serial_number)`. |
 | `inventory_movements` | Append-only ledger (`PRIMARY KEY (id)`), `FK (equipment_id)`, nullable `FK (asset_id)`, `FK (performed_by_user_id)`, `movement_type`/`previous_status`/`new_status` checks, `available_after >= 0`, indexes `(equipment_id, created_at, id)` and `(performed_by_user_id, created_at)`. |
 | `maintenance_records` | `PRIMARY KEY (id)`, `FK (equipment_id)`, nullable `FK (asset_id)`, `FK (reported_by_user_id)`, nullable `FK (completed_by_user_id)`, `CHECK` (`quantity > 0`, `source_status IN ('AVAILABLE','DAMAGED')`, `status`, `maintenance_cost IS NULL OR >= 0`), `@Version`, indexes `(equipment_id, status, reported_at)` and `(status, reported_at)`. |
+
+### Phase 5G QR Handover & Custody Tables (`V006__equipment_custody_and_qr.sql`)
+
+| Table | Constraints & Indexes |
+|---|---|
+| `booking_handover_tokens` | `PRIMARY KEY (id)`, `UNIQUE (token_hash)` (`VARCHAR(64)` SHA-256 hex), `FK (booking_id -> bookings.id)`, `FK (generated_for_user_id -> users.id)`, `purpose IN ('PICKUP','RETURN')`, `status IN ('ACTIVE','CONSUMED','REVOKED','EXPIRED')`, `@Version`, indexes `(booking_id, purpose, status)` & `(status, expires_at)`. |
+| `booking_asset_assignments` | `PRIMARY KEY (id)`, `UNIQUE (booking_id, asset_id)`, `FK (booking_id)`, `FK (equipment_id)`, `FK (asset_id -> equipment_assets.id)`, `FK (assigned_by_user_id)`, `return_status IN ('AVAILABLE','DAMAGED','MAINTENANCE')`, `@Version`, indexes `(asset_id, returned_at)` & `(booking_id, returned_at)`. |
+| `booking_return_inspections` | `PRIMARY KEY (id)`, `UNIQUE (booking_id)` (1 inspection per booking prevents duplicate returns), `FK (booking_id)`, `FK (equipment_id)`, nullable `FK (maintenance_record_id)`, `CHECK (good + damaged + maintenance = returned_quantity)`, condition & status checks. |
+| `equipment_custody_events` | Append-only custody audit log (`PRIMARY KEY (id)`), `FK (booking_id)`, `FK (equipment_id)`, `FK (actor_user_id)`, `event_type` check (`PICKUP_TOKEN_GENERATED`, `RETURN_TOKEN_GENERATED`, `TOKEN_VERIFIED`, `EQUIPMENT_ISSUED`, `EQUIPMENT_RETURNED`, `RETURN_INSPECTION_DAMAGED`, `MAINTENANCE_AUTO_CREATED`). |
 
 > Notice: `-Pmysql-smoke` executes both `MysqlPersistenceIT` (creates identifiable `smoke-...` accounts retained for inspection) and `MysqlConcurrencyIT` (creates & automatically cleans up isolated `smoke-conc-...` concurrency test rows after testing real InnoDB locking).
 

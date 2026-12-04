@@ -1038,3 +1038,166 @@ test("owner booking management, approval, rejection, cancellation, 409 conflicts
     await ownerA.reload();
     await ownerA.waitForURL("**/login.html?session=expired**");
 });
+
+test("QR equipment custody lifecycle: student pickup/return QR, owner verification, serialized issue, damaged return inspection and maintenance automation", async t => {
+    const owner = await tab(t);
+    const admin = await tab(t);
+    const student = await tab(t);
+
+    const ownerConsole = [];
+    const ownerFailed = [];
+    let allowExpectedErr = false;
+    owner.on("console", msg => {
+        if (msg.type() === "error" && !allowExpectedErr) ownerConsole.push(msg.text());
+    });
+    owner.on("pageerror", err => ownerConsole.push(err.message));
+    owner.on("response", res => {
+        if (res.status() >= 400 && !allowExpectedErr) ownerFailed.push(`${res.status()} ${res.url()}`);
+    });
+
+    await register(owner, "OWNER", "hv-owner@example.test");
+    await hasText(owner, "#title", "Equipment owner dashboard");
+    await apply(owner, "Custody Robotics Lab");
+
+    await login(admin, adminEmail);
+    await hasText(admin, "#title", "Platform admin dashboard");
+    await admin.locator("#queue article").filter({hasText: "Custody Robotics Lab"})
+        .getByRole("button", {name: "Approve request"}).click();
+    await hasText(admin, "#queue-notice", "Request approved");
+
+    // Owner publishes 1-unit equipment and registers serialized asset ARM-QR-01
+    await owner.goto("/my-equipment.html#new");
+    await owner.getByLabel("Equipment name").fill("UR3e Cobot Wrist");
+    await owner.locator('select[name="categoryId"]').selectOption({index: 1});
+    await owner.getByLabel("Description", {exact: true}).fill("Compact collaborative robotics arm for QR custody testing.");
+    await owner.getByLabel("Pickup location or institution").fill("Handover Desk H-2");
+    await owner.getByLabel("Quantity", {exact: true}).fill("1");
+    await owner.locator('input[name="dailyRate"]').fill("600");
+    await owner.locator('input[name="deposit"]').fill("1200");
+    await owner.locator("#save").click();
+    await hasText(owner, "#list", "UR3e Cobot Wrist");
+
+    await owner.goto("/marketplace.html?q=UR3e+Cobot+Wrist");
+    const eqHref = await owner.locator("#results .equipment-card").filter({hasText: "UR3e Cobot Wrist"})
+        .locator("a").first().getAttribute("href");
+    const eqId = Number(new URL(eqHref, base).searchParams.get("id"));
+
+    await owner.evaluate(async id => {
+        const {api} = await import("/js/api.js");
+        await api(`/api/v1/owner/inventory/${id}/assets`, "POST", {
+            assetCode: "ARM-QR-01",
+            serialNumber: "SN-QR-01",
+            condition: "GOOD",
+            allocateFromExistingStock: true,
+            notes: "Calibrated"
+        });
+    }, eqId);
+
+    // Student registers -> checked restricted from owner-handover -> books [today, today+2) in IST
+    await register(student, "STUDENT", "hv-student@example.test");
+    await hasText(student, "#title", "Student dashboard");
+    await student.goto("/owner-handover.html");
+    await hasText(student, "#restricted", "Verified custodian access required");
+
+    const istToday = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit"
+    }).format(new Date());
+    const dEnd = new Date(istToday + "T00:00:00Z");
+    dEnd.setUTCDate(dEnd.getUTCDate() + 2);
+    const endDate = dEnd.toISOString().slice(0, 10);
+
+    const bookingId = await student.evaluate(async ({id, s, e}) => {
+        const {api} = await import("/js/api.js");
+        const created = await api("/api/v1/bookings", "POST", {
+            equipmentId: id, startDate: s, endDate: e, requestedQuantity: 1, purposeNotes: "Wrist calibration study"
+        });
+        return created.id;
+    }, {id: eqId, s: istToday, e: endDate});
+
+    await owner.evaluate(async bId => {
+        const {api} = await import("/js/api.js");
+        await api(`/api/v1/owner/bookings/${bId}/approve`, "POST", {});
+    }, bookingId);
+
+    // Student opens My Bookings -> Show Pickup QR -> checks QR PNG + countdown + Regenerate QR Token
+    await student.goto("/my-bookings.html");
+    await hasText(student, "#bookings-list", "Confirmed");
+    await student.locator("#bookings-list button[data-action='pickup-qr']").first().click();
+    await hasText(student, "dialog.pp-dialog", "Equipment Pickup QR Code");
+    const qrSrc = await student.locator("dialog.pp-dialog img.qr-img").getAttribute("src");
+    assert.ok(qrSrc && qrSrc.startsWith("data:image/png;base64,"));
+    const firstToken = (await student.locator("dialog.pp-dialog .qr-token-chip code").textContent()).trim();
+    assert.match(firstToken, /^PPQR1\./);
+
+    await student.locator("dialog.pp-dialog button", {hasText: "Regenerate QR Token"}).click();
+    await hasText(student, "dialog.pp-dialog", "Fresh QR token generated");
+    const pickupToken = (await student.locator("dialog.pp-dialog .qr-token-chip code").textContent()).trim();
+    assert.notEqual(pickupToken, firstToken);
+    await student.locator("dialog.pp-dialog button", {hasText: "Close"}).click();
+
+    // Owner verifies pickup token via manual fallback -> reviews details -> selects ARM-QR-01 -> issues equipment
+    await owner.goto("/owner-handover.html");
+    await owner.locator("#hv-token-input").fill(pickupToken);
+    await owner.locator("#hv-verify-btn").click();
+    await hasText(owner, "#hv-preview", "VERIFIED PICKUP");
+    await hasText(owner, "#hv-issue-assets", "ARM-QR-01");
+    await owner.locator("#hv-issue-assets input[type='checkbox']").first().check();
+    await owner.locator("#hv-issue-notes").fill("Checked wrist joints and cable harness.");
+    await owner.locator("#hv-confirm-issue").click();
+    await hasText(owner, "#hv-kpi-issued", "1");
+    await hasText(owner, "#hv-issued-list", "UR3e Cobot Wrist");
+
+    // Replaying consumed pickup token is rejected cleanly (409)
+    allowExpectedErr = true;
+    await owner.locator("#hv-token-input").fill(pickupToken);
+    await owner.locator("#hv-verify-btn").click();
+    await hasText(owner, "#hv-verify-error", "already been redeemed");
+    allowExpectedErr = false;
+
+    // Student sees Issued state -> generates Return QR -> Owner completes damaged return inspection -> Maintenance auto-created
+    await student.goto("/my-bookings.html");
+    await hasText(student, "#bookings-list", "Issued");
+    await student.locator("#bookings-list button[data-action='return-qr']").first().click();
+    await hasText(student, "dialog.pp-dialog", "Equipment Return QR Code");
+    const returnToken = (await student.locator("dialog.pp-dialog .qr-token-chip code").textContent()).trim();
+    await student.locator("dialog.pp-dialog button", {hasText: "Close"}).click();
+
+    await owner.locator("#hv-token-input").fill(returnToken);
+    await owner.locator("#hv-verify-btn").click();
+    await hasText(owner, "#hv-preview", "VERIFIED RETURN");
+    await owner.locator("#hv-ret-condition").selectOption("DAMAGED");
+    await owner.locator("#hv-ret-damage-details").fill("Encoder plug bent during disassembly.");
+    await owner.locator("#hv-ret-notes").fill("Inspected housing; servo encoder needs replacement.");
+    await owner.locator("#hv-confirm-return").click();
+
+    await hasText(owner, "#hv-kpi-issued", "0");
+    await hasText(owner, "#hv-kpi-returned", "1");
+    await hasText(owner, "#hv-returned-list", "Returned");
+
+    // Student inspects completed custody & maintenance reference
+    await student.goto("/my-bookings.html");
+    await student.locator("#bookings-list button[data-action='detail']").first().click();
+    await hasText(student, "dialog.pp-dialog", "ARM-QR-01");
+    await hasText(student, "dialog.pp-dialog", "Encoder plug bent");
+    await student.locator("dialog.pp-dialog button", {hasText: "Close"}).click();
+
+    // Owner verifies automatic Maintenance ticket exists in Maintenance Center
+    await owner.goto("/maintenance.html");
+    await hasText(owner, "#maint-list", "Encoder plug bent");
+
+    // Responsive check across Desktop (1280), Tablet (768), Mobile (390) on owner-handover.html
+    for (const viewport of [
+        {width: 1280, height: 800},
+        {width: 768, height: 1024},
+        {width: 390, height: 844}
+    ]) {
+        await owner.setViewportSize(viewport);
+        await owner.goto("/owner-handover.html");
+        await owner.waitForLoadState("networkidle");
+        const overflow = await owner.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+        assert.equal(overflow, false, `Horizontal overflow at ${viewport.width}px on /owner-handover.html`);
+    }
+
+    assert.deepEqual(ownerConsole, [], "Unexpected handover UI console/page errors: " + ownerConsole.join("; "));
+    assert.deepEqual(ownerFailed, [], "Unexpected handover UI HTTP >=400 responses: " + ownerFailed.join("; "));
+});

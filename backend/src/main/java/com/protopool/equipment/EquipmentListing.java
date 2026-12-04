@@ -93,4 +93,15 @@ public class EquipmentListing {
             this.status = Status.INACTIVE;
         }
     }
+
+    /**
+     * Synchronizes listing capacity during custody transitions without deactivating
+     * an ACTIVE listing simply because all healthy units are temporarily out on rental.
+     */
+    public void syncCustodyStock(int availableQuantity, int workingCapacity) {
+        this.quantity = Math.max(1, Math.max(availableQuantity, workingCapacity));
+        if (workingCapacity <= 0 && this.status == Status.ACTIVE) {
+            this.status = Status.INACTIVE;
+        }
+    }
 }

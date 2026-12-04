@@ -104,8 +104,8 @@ Detailed DSA & concurrency walkthrough: [WAITLIST_AND_DSA.md](WAITLIST_AND_DSA.m
 Implemented across `BookingService.java`, `BookingExpiryService.java`, `BookingExpiryScheduler.java`, `StudentBookingController.java`, `OwnerBookingController.java`, `AdminBookingController.java`, and `InventoryService.java`:
 
 1. **Booking Lifecycle & Valid Transitions (`BookingLifecycle.java`):**
-   - **Phase 5C Enabled:** `PENDING -> CONFIRMED`, `PENDING -> REJECTED`, `PENDING -> CANCELLED`, `PENDING -> EXPIRED`, and `CONFIRMED -> CANCELLED`.
-   - **Reserved for Phase 5G:** `CONFIRMED -> ISSUED` and `ISSUED -> RETURNED` (blocked from cancellation).
+   - **Phase 5C–5G Enabled:** `PENDING -> CONFIRMED`, `PENDING -> REJECTED`, `PENDING -> CANCELLED`, `PENDING -> EXPIRED`, `CONFIRMED -> CANCELLED`, **`CONFIRMED -> ISSUED`**, and **`ISSUED -> RETURNED`** (`owner-handover.html` & `BookingHandoverService`).
+   - Detailed QR token security, SHA-256 hashing, asset assignment, mandatory inspection & overdue tracking documentation: [QR_AND_CUSTODY_ARCHITECTURE.md](QR_AND_CUSTODY_ARCHITECTURE.md).
    - Every mutation validates `BookingLifecycle.isTransitionAllowed(current, target)` and checks optional optimistic `@Version` (`409 Conflict` on stale updates).
 2. **Database Locking & Canonical Lock Order (`PESSIMISTIC_WRITE`):**
    $$\texttt{EquipmentListing} \prec \texttt{EquipmentInventory} \prec \texttt{EquipmentAsset} \prec \texttt{MaintenanceRecord} \prec \texttt{Booking}$$

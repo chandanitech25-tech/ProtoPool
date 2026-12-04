@@ -315,7 +315,9 @@ function renderBookingCard(b) {
         const cancelBtn = make("button", "Cancel booking", "btn-danger btn-sm");
         cancelBtn.type = "button";
         cancelBtn.dataset.action = "cancel";
-        actions.append(cancelBtn);
+        actions.append(cancelBtn, link("Handover QR", "/owner-handover.html", "secondary btn-sm"));
+    } else if (b.status === "ISSUED") {
+        actions.append(link("Return QR", "/owner-handover.html", "secondary btn-sm"));
     }
     const detailBtn = make("button", "Details", "secondary btn-sm");
     detailBtn.type = "button";

@@ -3,6 +3,7 @@ package com.protopool.inventory.service;
 import com.protopool.common.exception.BadRequestException;
 import com.protopool.common.exception.DuplicateResourceException;
 import com.protopool.common.exception.ResourceNotFoundException;
+import com.protopool.equipment.EquipmentListing;
 import com.protopool.equipment.EquipmentListing.Condition;
 import com.protopool.inventory.dto.InventoryDtos.MaintenanceView;
 import com.protopool.inventory.dto.InventoryDtos.PagedResult;
@@ -15,6 +16,7 @@ import com.protopool.inventory.dto.MaintenanceDtos.MaintenanceSummaryResponse;
 import com.protopool.inventory.dto.MaintenanceDtos.RetireMaintenanceRequest;
 import com.protopool.inventory.dto.MaintenanceDtos.StartMaintenanceRequest;
 import com.protopool.inventory.dto.MaintenanceDtos.UpdateMaintenanceProgressRequest;
+import com.protopool.inventory.model.EquipmentAsset;
 import com.protopool.inventory.model.InventoryStatus;
 import com.protopool.inventory.model.MaintenanceRecord;
 import com.protopool.inventory.model.MaintenanceStatus;
@@ -496,6 +498,70 @@ public class MaintenanceService {
     private static String truncateReason(String text) {
         String clean = text == null ? "" : text.strip();
         return clean.length() > 300 ? clean.substring(0, 300) : clean;
+    }
+
+    /**
+     * Opens maintenance record(s) under an active return inspection transaction where damaged stock
+     * was transitioned into MAINTENANCE (sourceStatus=DAMAGED) without blocking safety damage reporting.
+     */
+    public MaintenanceRecord openDamagedReturnMaintenance(
+            EquipmentListing equipment,
+            List<EquipmentAsset> damagedAssets,
+            int totalDamagedQty,
+            User owner,
+            String bookingReference,
+            String damageDetails
+    ) {
+        if (totalDamagedQty < 1) {
+            return null;
+        }
+        String cleanDetails = truncateReason(damageDetails != null && !damageDetails.isBlank()
+                ? damageDetails
+                : "Damage observed during post-rental return inspection.");
+        MaintenanceRecord primary = null;
+
+        if (damagedAssets != null && !damagedAssets.isEmpty()) {
+            for (EquipmentAsset asset : damagedAssets) {
+                MaintenanceRecord record = new MaintenanceRecord();
+                record.setEquipment(equipment);
+                record.setAsset(asset);
+                record.setReportedBy(owner);
+                record.setQuantity(1);
+                record.setSourceStatus(InventoryStatus.DAMAGED);
+                record.setStatus(MaintenanceStatus.OPEN);
+                record.setIssueDescription("Return inspection damage (" + bookingReference + "): " + cleanDetails);
+                record.setResolutionNotes("Auto-created from return inspection for asset " + asset.getAssetCode() + ".");
+                MaintenanceRecord saved = maintenanceRepository.saveAndFlush(record);
+                if (primary == null) {
+                    primary = saved;
+                }
+            }
+            int remainingBulk = totalDamagedQty - damagedAssets.size();
+            if (remainingBulk > 0) {
+                MaintenanceRecord bulkRecord = new MaintenanceRecord();
+                bulkRecord.setEquipment(equipment);
+                bulkRecord.setAsset(null);
+                bulkRecord.setReportedBy(owner);
+                bulkRecord.setQuantity(remainingBulk);
+                bulkRecord.setSourceStatus(InventoryStatus.DAMAGED);
+                bulkRecord.setStatus(MaintenanceStatus.OPEN);
+                bulkRecord.setIssueDescription("Return inspection damage (" + bookingReference + "): " + cleanDetails);
+                bulkRecord.setResolutionNotes("Auto-created from return inspection for " + remainingBulk + " unit(s).");
+                maintenanceRepository.saveAndFlush(bulkRecord);
+            }
+            return primary;
+        }
+
+        MaintenanceRecord record = new MaintenanceRecord();
+        record.setEquipment(equipment);
+        record.setAsset(null);
+        record.setReportedBy(owner);
+        record.setQuantity(totalDamagedQty);
+        record.setSourceStatus(InventoryStatus.DAMAGED);
+        record.setStatus(MaintenanceStatus.OPEN);
+        record.setIssueDescription("Return inspection damage (" + bookingReference + "): " + cleanDetails);
+        record.setResolutionNotes("Auto-created from return inspection.");
+        return maintenanceRepository.saveAndFlush(record);
     }
 
     private static ResourceNotFoundException notFound() {

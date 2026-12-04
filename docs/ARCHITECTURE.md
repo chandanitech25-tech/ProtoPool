@@ -45,7 +45,7 @@ flowchart TB
 2. **Owner Authorization, Canonical Locking & Data Consistency:**
    - `/api/v1/owner/**` is guarded at three layers: Spring Security route matcher (`hasAnyRole('OWNER','CLUB_ADMIN')`), `@PreAuthorize` method security, and `UserService.requirePrivilegedVerifiedUser` (`AccountStatus.ACTIVE` + `VerificationStatus.VERIFIED`).
    - All mutations on an `equipmentId` acquire `LockModeType.PESSIMISTIC_WRITE` (`SELECT ... FOR UPDATE`) in one strict canonical hierarchy to eliminate AB-BA deadlocks:
-     `EquipmentListing -> EquipmentInventory -> EquipmentAsset -> MaintenanceRecord`
+     `EquipmentListing -> EquipmentInventory -> EquipmentAsset -> MaintenanceRecord -> Booking -> BookingHandoverToken`
    - Optimistic `@Version` checks + `GlobalExceptionHandler` mappings convert stale edits, lock timeouts, and unique-constraint races into clean **HTTP `409 Conflict`** responses without leaking stack traces or SQL.
    - `CsvExportService` enforces owner isolation, bounded UTF-8 `StreamingResponseBody` output, and spreadsheet formula-injection neutralization.
 

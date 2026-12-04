@@ -116,6 +116,7 @@ const SIDEBAR_ITEMS = [
     {id: "maintenance", label: "Maintenance Center", href: "/maintenance.html"},
     {id: "owner-bookings", label: "Booking Requests", href: "/owner-bookings.html#requests"},
     {id: "owner-calendar", label: "Reservation Calendar", href: "/owner-bookings.html#calendar"},
+    {id: "owner-handover", label: "Equipment Handover", href: "/owner-handover.html"},
     {id: "owner-waitlist", label: "Waitlist Management", href: "/owner-waitlist.html"},
     {id: "movements", label: "Movement History", href: "/inventory.html#movements"},
     {id: "reports", label: "Reports & Low Stock", href: "/inventory.html#reports"},

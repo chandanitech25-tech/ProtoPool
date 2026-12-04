@@ -6,6 +6,7 @@ import {
     formatInr,
     highlightCurrentNav,
     initStudentNotificationBell,
+    istTodayString,
     link,
     make,
     requireStudentSession,
@@ -67,10 +68,15 @@ function renderWaitlistNotification(n) {
 }
 
 function renderBookingUpdate(b) {
-    const card = make("article", null, "notif-card");
+    const todayIst = istTodayString();
+    const isOverdue = b.status === "ISSUED" && b.endDate < todayIst;
+    const card = make("article", null, "notif-card" + (isOverdue ? " highlight" : ""));
     const copy = make("div", null, "booking-meta");
     const top = make("div", null, "booking-top");
     top.append(make("span", b.bookingReference, "booking-ref"), statusPill(b.status));
+    if (isOverdue) {
+        top.append(make("span", "OVERDUE RETURN", "badge badge-damaged"));
+    }
     const heading = make("h3");
     heading.append(link(b.equipmentName, "/my-bookings.html"));
 
@@ -97,11 +103,16 @@ async function loadNotifications({clearNotice = true} = {}) {
     if (clearNotice) showNotice("");
 
     try {
-        const [alerts, bookingsPage] = await Promise.all([
+        const [alerts, bookingsPage, overdueRes] = await Promise.all([
             api(`${WAITLIST_API}/notifications?includeExpired=${includeExpired}`),
-            api(`${BOOKINGS_API}?size=6&sort=newest`)
+            api(`${BOOKINGS_API}?size=6&sort=newest`),
+            api(`${BOOKINGS_API}/overdue-summary`).catch(() => ({overdueCount: 0}))
         ]);
         if (rev !== loadRevision) return;
+
+        if (clearNotice && Number(overdueRes?.overdueCount || 0) > 0) {
+            showNotice(`Reminder: ${overdueRes.overdueCount} issued equipment rental(s) are overdue for return. Open My Bookings for your Return QR.`, true);
+        }
 
         if (!alerts.length) {
             const empty = make("div", null, "empty-panel");

@@ -32,6 +32,8 @@ protopool:
     pending-expiry-hours: ${PROTOPOOL_BOOKING_PENDING_EXPIRY_HOURS:48}
     expiry-sweep-ms: ${PROTOPOOL_BOOKING_EXPIRY_SWEEP_MS:60000}
     expiry-scheduler-enabled: ${PROTOPOOL_BOOKING_EXPIRY_SCHEDULER_ENABLED:true}
+    pickup-qr-expiry-minutes: ${PROTOPOOL_BOOKING_PICKUP_QR_EXPIRY_MINUTES:15}
+    return-qr-expiry-minutes: ${PROTOPOOL_BOOKING_RETURN_QR_EXPIRY_MINUTES:15}
   waitlist:
     notification-expiry-hours: ${PROTOPOOL_WAITLIST_NOTIFICATION_EXPIRY_HOURS:12}
     reconcile-sweep-ms: ${PROTOPOOL_WAITLIST_RECONCILE_SWEEP_MS:60000}

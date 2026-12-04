@@ -579,3 +579,124 @@ dialog.pp-dialog::backdrop {
         grid-template-columns: 1fr;
     }
 }
+
+/* Phase 5G — QR Tokens, Student Overdue Alerts & Owner Handover Scanner */
+.qr-card {
+    background: #f8fafc;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 1.15rem;
+    display: grid;
+    gap: .85rem;
+    justify-items: center;
+    text-align: center;
+}
+.qr-image-wrap {
+    background: white;
+    padding: .75rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, .08);
+}
+.qr-img {
+    display: block;
+    width: 210px;
+    height: 210px;
+}
+.qr-countdown {
+    font-family: var(--mono);
+    font-size: .86rem;
+    font-weight: 700;
+    color: var(--ink-green);
+}
+.qr-countdown.expired {
+    color: #9f1239;
+}
+.qr-token-chip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    align-items: center;
+    justify-content: center;
+    background: white;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: .5rem .75rem;
+    font-family: var(--mono);
+    font-size: .8rem;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+.overdue-banner {
+    background: #fff1f2;
+    border: 1px solid #fecdd3;
+    border-left: 5px solid #e11d48;
+    color: #881337;
+    border-radius: 12px;
+    padding: .95rem 1.1rem;
+    margin-bottom: 1.15rem;
+    display: grid;
+    gap: .3rem;
+}
+.scanner-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 1.15rem;
+    align-items: start;
+}
+.scanner-video-box {
+    border: 1px dashed #94a3b8;
+    border-radius: 12px;
+    background: #0f172a;
+    color: #cbd5e1;
+    min-height: 190px;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    padding: .75rem;
+    text-align: center;
+}
+.scanner-video-box video {
+    width: 100%;
+    max-height: 240px;
+    border-radius: 8px;
+    object-fit: cover;
+}
+.asset-checklist {
+    display: grid;
+    gap: .45rem;
+    margin-top: .45rem;
+}
+.asset-check-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .65rem;
+    padding: .55rem .75rem;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: white;
+    font-size: .88rem;
+}
+.asset-check-item label {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    cursor: pointer;
+    font-weight: 600;
+}
+.custody-timeline {
+    display: grid;
+    gap: .55rem;
+    margin-top: .75rem;
+}
+.custody-event {
+    background: #f8fafc;
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--green);
+    border-radius: 8px;
+    padding: .6rem .8rem;
+    display: grid;
+    gap: .2rem;
+    font-size: .86rem;
+}

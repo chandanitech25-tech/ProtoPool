@@ -166,6 +166,25 @@ Detailed UI & workflow guide: [OWNER_BOOKING_UI.md](OWNER_BOOKING_UI.md).
 - **`/owner-bookings.html`** — Owner KPI strip (`/summary`, `/waitlist/summary`, `/conflict-report`), conflict alerts panel, incoming request queue (`?q=&status=&equipmentId=&startDateFrom=&endDateTo=&sort=&page=&size=`), pre-approval availability verification modal (`GET /api/v1/equipment/{id}/availability` -> `POST /approve`), rejection (`POST /reject`), owner cancellation (`POST /cancel`), and interactive IST Reservation Calendar (`#calendar`)
 - **`/owner-waitlist.html`** — Owner waitlist KPIs, per-listing breakdown (`GET /api/v1/owner/waitlist/summary`), and read-only FIFO queue entries (`GET /api/v1/owner/waitlist`)
 
+## 14. QR-Based Equipment Handover, Issue, Return Inspection & Custody APIs (Phase 5G)
+
+Detailed security & custody walkthrough: [QR_AND_CUSTODY_ARCHITECTURE.md](QR_AND_CUSTODY_ARCHITECTURE.md).
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `POST` | `/api/v1/bookings/{id}/pickup-token` | Active `STUDENT` (booking student) | Generates cryptographically random single-use `PICKUP` token (`PPQR1...`), persists SHA-256 hash in `booking_handover_tokens`, revokes any prior active pickup token, returns `qrPngDataUrl` rendered locally via ZXing |
+| `POST` | `/api/v1/bookings/{id}/return-token` | Active `STUDENT` (booking student) | Generates single-use `RETURN` QR token + local ZXing PNG for `ISSUED` rentals |
+| `GET` | `/api/v1/bookings/{id}/custody` | Booking `student` or verified `owner` | Retrieves overdue status, tracking mode, token hint metadata (no raw secret token), assigned serialized assets, return inspection, and chronological `equipment_custody_events` |
+| `GET` | `/api/v1/bookings/overdue-summary` | Active `STUDENT` | Returns student's current overdue `ISSUED` booking count (`endDate < today`) |
+| `POST` | `/api/v1/owner/handover/verify-token` | Verified `OWNER` / `CLUB_ADMIN` | Read-only QR token verification preview (`404` cross-owner, `409` replayed); returns booking summary + eligible assets (`PICKUP`) or assigned assets (`RETURN`) without consuming token |
+| `GET` | `/api/v1/owner/handover/workspace` | Verified `OWNER` / `CLUB_ADMIN` | Returns upcoming pickups, active issued custody, overdue rentals, recent completed handovers, and custody timeline |
+| `GET` | `/api/v1/owner/handover/overdue` | Verified `OWNER` / `CLUB_ADMIN` | Returns owner's overdue `ISSUED` rentals with `daysOverdue` and assigned asset codes |
+| `GET` | `/api/v1/owner/bookings/{id}/eligible-assets` | Verified `OWNER` / `CLUB_ADMIN` | Lists `AVAILABLE` serialized assets free of open assignments for this booking's equipment |
+| `POST` | `/api/v1/owner/bookings/{id}/issue` | Verified `OWNER` / `CLUB_ADMIN` (booking owner) | Atomically validates pickup window & QR token, consumes token (`CONSUMED`), assigns physical assets, transitions stock `AVAILABLE -> ISSUED` (`MovementType.ISSUE`), and marks booking `ISSUED` (`409` duplicate/replay) |
+| `POST` | `/api/v1/owner/bookings/{id}/return` | Verified `OWNER` / `CLUB_ADMIN` (booking owner) | Atomically consumes `RETURN` QR token, captures mandatory inspection (`GOOD`/`FAIR`/`DAMAGED`/`PARTIAL_DAMAGE`), restores good stock (`AVAILABLE`), moves damaged units to `MAINTENANCE`/`DAMAGED` with automatic `MaintenanceRecord` creation, logs `MovementType.RETURN`, marks booking `RETURNED`, and publishes `AFTER_COMMIT` waitlist reevaluation |
+
+- **`/owner-handover.html`** — Camera QR scanner (`BarcodeDetector` + manual fallback), Step-2 verified pickup issue + asset selection, mandatory return inspection form, overdue alerts, and custody history
+
 
 
 

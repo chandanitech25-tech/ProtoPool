@@ -2,6 +2,7 @@ package com.protopool.inventory.service;
 
 import com.protopool.booking.model.Booking;
 import com.protopool.booking.model.BookingStatus;
+import com.protopool.booking.repository.BookingAssetAssignmentRepository;
 import com.protopool.booking.repository.BookingRepository;
 import com.protopool.booking.service.AvailabilityCalculator;
 import com.protopool.booking.service.AvailabilityCalculator.IntervalDemand;
@@ -48,6 +49,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -90,6 +92,7 @@ public class InventoryService {
     private final InventoryMovementRepository movementRepository;
     private final MaintenanceRecordRepository maintenanceRecordRepository;
     private final BookingRepository bookingRepository;
+    private final BookingAssetAssignmentRepository assignmentRepository;
     private final Clock bookingClock;
     private final ApplicationEventPublisher eventPublisher;
     private final UserService userService;
@@ -101,6 +104,7 @@ public class InventoryService {
             InventoryMovementRepository movementRepository,
             MaintenanceRecordRepository maintenanceRecordRepository,
             BookingRepository bookingRepository,
+            BookingAssetAssignmentRepository assignmentRepository,
             Clock bookingClock,
             ApplicationEventPublisher eventPublisher,
             UserService userService,
@@ -111,6 +115,7 @@ public class InventoryService {
         this.movementRepository = movementRepository;
         this.maintenanceRecordRepository = maintenanceRecordRepository;
         this.bookingRepository = bookingRepository;
+        this.assignmentRepository = assignmentRepository;
         this.bookingClock = bookingClock;
         this.eventPublisher = eventPublisher;
         this.userService = userService;
@@ -689,6 +694,250 @@ public class InventoryService {
                 owner
         );
         return new LockedMaintenanceContext(savedInv, lockedAsset);
+    }
+
+    /**
+     * Returns AVAILABLE serialized assets belonging to equipmentId that are not currently assigned to an open rental.
+     */
+    @Transactional(readOnly = true)
+    public List<AssetView> getEligibleAvailableAssets(Long equipmentId, Long ownerId) {
+        inventoryRepository.findByEquipmentIdAndEquipmentOwnerId(equipmentId, ownerId)
+                .orElseThrow(InventoryService::notFound);
+        return assetRepository.searchByEquipment(equipmentId, InventoryStatus.AVAILABLE, null).stream()
+                .filter(asset -> !assignmentRepository.existsActiveAssignmentForAsset(asset.getId()))
+                .map(AssetView::from)
+                .toList();
+    }
+
+    /**
+     * Atomically transitions physical inventory and optional serialized assets from AVAILABLE -> ISSUED
+     * under an active EquipmentListing PESSIMISTIC_WRITE lock held by the caller.
+     */
+    public List<EquipmentAsset> issueStockUnderLock(
+            EquipmentListing listing,
+            int quantity,
+            List<Long> requestedAssetIds,
+            User actor,
+            String bookingReference
+    ) {
+        if (quantity < 1) {
+            throw new BadRequestException("Issued quantity must be at least 1.");
+        }
+        EquipmentInventory inv = inventoryRepository.findLockedForOwner(listing.getId(), listing.getOwner().getId())
+                .orElseThrow(InventoryService::notFound);
+
+        List<Long> distinctIds = requestedAssetIds == null
+                ? List.of()
+                : requestedAssetIds.stream().filter(id -> id != null).distinct().sorted().toList();
+        if (requestedAssetIds != null && distinctIds.size() != requestedAssetIds.size()) {
+            throw new BadRequestException("Duplicate asset IDs are not permitted in a handover.");
+        }
+
+        if (inv.getTrackingMode() == TrackingMode.SERIALIZED && distinctIds.size() != quantity) {
+            throw new BadRequestException(
+                    "Serialized equipment requires selecting exactly " + quantity + " physical asset(s)."
+            );
+        }
+        if (inv.getTrackingMode() == TrackingMode.BULK && !distinctIds.isEmpty()) {
+            throw new BadRequestException("Bulk-tracked equipment does not use serialized asset assignments.");
+        }
+        if (distinctIds.size() > quantity) {
+            throw new BadRequestException("Cannot assign more serialized assets than requested quantity (" + quantity + ").");
+        }
+        if (inv.getAvailableQuantity() < quantity) {
+            throw new DuplicateResourceException(
+                    "Insufficient physical AVAILABLE inventory to issue " + quantity
+                            + " unit(s) (available: " + inv.getAvailableQuantity() + ")."
+            );
+        }
+
+        int unserializedNeeded = quantity - distinctIds.size();
+        if (unserializedNeeded > 0) {
+            long trackedAvailable = assetRepository.countByEquipmentIdAndStatus(
+                    listing.getId(), InventoryStatus.AVAILABLE);
+            long eligibleUnserialized = (long) inv.getAvailableQuantity() - trackedAvailable;
+            if (unserializedNeeded > eligibleUnserialized) {
+                throw new BadRequestException(
+                        "Only " + Math.max(0L, eligibleUnserialized)
+                                + " unserialized unit(s) available; select serialized asset code(s) for remaining unit(s)."
+                );
+            }
+        }
+
+        List<EquipmentAsset> lockedAssets = new ArrayList<>();
+        for (Long assetId : distinctIds) {
+            EquipmentAsset asset = assetRepository
+                    .findLockedByIdAndEquipmentIdAndOwnerId(assetId, listing.getId(), listing.getOwner().getId())
+                    .orElseThrow(() -> new BadRequestException("Asset ID " + assetId + " does not belong to this equipment."));
+            if (asset.getStatus() != InventoryStatus.AVAILABLE) {
+                throw new DuplicateResourceException(
+                        "Asset " + asset.getAssetCode() + " is currently " + asset.getStatus() + " and cannot be issued."
+                );
+            }
+            if (assignmentRepository.existsActiveAssignmentForAsset(asset.getId())) {
+                throw new DuplicateResourceException(
+                        "Asset " + asset.getAssetCode() + " is already assigned to an active rental."
+                );
+            }
+            if (maintenanceRecordRepository.existsByAssetIdAndStatusIn(asset.getId(), ACTIVE_MAINTENANCE_STATUSES)) {
+                throw new DuplicateResourceException(
+                        "Asset " + asset.getAssetCode() + " has an active maintenance ticket."
+                );
+            }
+            asset.setStatus(InventoryStatus.ISSUED);
+            lockedAssets.add(assetRepository.saveAndFlush(asset));
+        }
+
+        applyBucketDelta(inv, InventoryStatus.AVAILABLE, -quantity);
+        applyBucketDelta(inv, InventoryStatus.ISSUED, quantity);
+        int workingAfterIssue = inv.getAvailableQuantity() + inv.getReservedQuantity() + inv.getIssuedQuantity();
+        listing.syncCustodyStock(inv.getAvailableQuantity(), workingAfterIssue);
+        EquipmentInventory savedInv = inventoryRepository.saveAndFlush(inv);
+
+        if (!lockedAssets.isEmpty()) {
+            for (EquipmentAsset asset : lockedAssets) {
+                recordMovement(
+                        listing,
+                        asset,
+                        MovementType.ISSUE,
+                        InventoryStatus.AVAILABLE,
+                        InventoryStatus.ISSUED,
+                        1,
+                        savedInv.getAvailableQuantity(),
+                        "Rental handover issued (" + bookingReference + ")",
+                        actor
+                );
+            }
+        }
+        if (unserializedNeeded > 0) {
+            recordMovement(
+                    listing,
+                    null,
+                    MovementType.ISSUE,
+                    InventoryStatus.AVAILABLE,
+                    InventoryStatus.ISSUED,
+                    unserializedNeeded,
+                    savedInv.getAvailableQuantity(),
+                    "Rental handover issued (" + bookingReference + ")",
+                    actor
+            );
+        }
+        return lockedAssets;
+    }
+
+    /**
+     * Atomically restores returned physical stock from ISSUED -> AVAILABLE / DAMAGED / MAINTENANCE
+     * under parent EquipmentListing lock.
+     */
+    public List<EquipmentAsset> returnStockUnderLock(
+            EquipmentListing listing,
+            List<Long> assignedAssetIds,
+            int totalQty,
+            int goodQty,
+            int faultQty,
+            InventoryStatus faultTargetStatus,
+            Set<Long> faultAssetIds,
+            Map<Long, Condition> updatedAssetConditions,
+            User actor,
+            String bookingReference,
+            String reasonSummary
+    ) {
+        if (goodQty < 0 || faultQty < 0 || goodQty + faultQty != totalQty) {
+            throw new BadRequestException("Good and damaged quantities must sum to issued quantity (" + totalQty + ").");
+        }
+        if (faultQty > 0 && faultTargetStatus != InventoryStatus.DAMAGED && faultTargetStatus != InventoryStatus.MAINTENANCE) {
+            throw new BadRequestException("Damaged units must target DAMAGED or MAINTENANCE status.");
+        }
+
+        EquipmentInventory inv = inventoryRepository.findLockedForOwner(listing.getId(), listing.getOwner().getId())
+                .orElseThrow(InventoryService::notFound);
+        if (inv.getIssuedQuantity() < totalQty) {
+            throw new BadRequestException(
+                    "Insufficient ISSUED stock balance (" + inv.getIssuedQuantity() + ") to return " + totalQty + " unit(s)."
+            );
+        }
+
+        List<EquipmentAsset> faultAssets = new ArrayList<>();
+        List<Long> sortedAssetIds = assignedAssetIds == null
+                ? List.of()
+                : assignedAssetIds.stream().distinct().sorted().toList();
+
+        int assignedFaultCount = 0;
+        int assignedGoodCount = 0;
+
+        for (Long assetId : sortedAssetIds) {
+            EquipmentAsset asset = assetRepository
+                    .findLockedByIdAndEquipmentIdAndOwnerId(assetId, listing.getId(), listing.getOwner().getId())
+                    .orElseThrow(() -> new BadRequestException("Assigned asset " + assetId + " not found."));
+            if (asset.getStatus() != InventoryStatus.ISSUED) {
+                throw new DuplicateResourceException("Asset " + asset.getAssetCode() + " is not currently ISSUED.");
+            }
+            boolean isFault = faultAssetIds.contains(assetId);
+            if (!isFault && faultAssetIds.isEmpty() && assignedFaultCount < faultQty && assignedAssetIds.size() == faultQty) {
+                isFault = true;
+            }
+            if (isFault) {
+                assignedFaultCount++;
+                asset.setStatus(faultTargetStatus);
+                faultAssets.add(asset);
+            } else {
+                assignedGoodCount++;
+                asset.setStatus(InventoryStatus.AVAILABLE);
+            }
+            Condition nextCond = updatedAssetConditions.get(assetId);
+            if (nextCond != null) {
+                asset.setCondition(nextCond);
+            }
+            assetRepository.saveAndFlush(asset);
+        }
+
+        if (!sortedAssetIds.isEmpty()) {
+            if (assignedFaultCount > faultQty) {
+                throw new BadRequestException("Damaged serialized assets (" + assignedFaultCount + ") exceed damaged quantity (" + faultQty + ").");
+            }
+            if (sortedAssetIds.size() == totalQty && (assignedFaultCount != faultQty || assignedGoodCount != goodQty)) {
+                throw new BadRequestException("Per-asset inspection counts must match good (" + goodQty + ") and damaged (" + faultQty + ") totals.");
+            }
+        }
+
+        applyBucketDelta(inv, InventoryStatus.ISSUED, -totalQty);
+        if (goodQty > 0) {
+            applyBucketDelta(inv, InventoryStatus.AVAILABLE, goodQty);
+        }
+        if (faultQty > 0) {
+            applyBucketDelta(inv, faultTargetStatus, faultQty);
+        }
+        int workingAfterReturn = inv.getAvailableQuantity() + inv.getReservedQuantity() + inv.getIssuedQuantity();
+        listing.syncCustodyStock(inv.getAvailableQuantity(), workingAfterReturn);
+        EquipmentInventory savedInv = inventoryRepository.saveAndFlush(inv);
+
+        if (goodQty > 0) {
+            recordMovement(
+                    listing,
+                    null,
+                    MovementType.RETURN,
+                    InventoryStatus.ISSUED,
+                    InventoryStatus.AVAILABLE,
+                    goodQty,
+                    savedInv.getAvailableQuantity(),
+                    "Return inspection passed (" + bookingReference + "): " + reasonSummary,
+                    actor
+            );
+        }
+        if (faultQty > 0) {
+            recordMovement(
+                    listing,
+                    faultAssets.size() == 1 ? faultAssets.get(0) : null,
+                    MovementType.RETURN,
+                    InventoryStatus.ISSUED,
+                    faultTargetStatus,
+                    faultQty,
+                    savedInv.getAvailableQuantity(),
+                    "Return inspection damage (" + bookingReference + "): " + reasonSummary,
+                    actor
+            );
+        }
+        return faultAssets;
     }
 
     /**

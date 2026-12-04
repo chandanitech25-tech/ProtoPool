@@ -163,4 +163,34 @@ public interface BookingRepository extends JpaRepository<Booking, Long>, JpaSpec
               AND b.status = com.protopool.booking.model.BookingStatus.ISSUED
             """)
     long sumIssuedQuantityByEquipmentId(@Param("equipmentId") Long equipmentId);
+
+    @EntityGraph(attributePaths = {"student", "owner", "equipment", "equipment.category"})
+    @Query("""
+            SELECT b FROM Booking b
+            WHERE b.owner.id = :ownerId
+              AND b.status = com.protopool.booking.model.BookingStatus.ISSUED
+              AND b.endDate < :today
+            ORDER BY b.endDate ASC, b.id ASC
+            """)
+    List<Booking> findOverdueIssuedByOwnerId(@Param("ownerId") Long ownerId, @Param("today") LocalDate today);
+
+    @Query("""
+            SELECT COUNT(b) FROM Booking b
+            WHERE b.student.id = :studentId
+              AND b.status = com.protopool.booking.model.BookingStatus.ISSUED
+              AND b.endDate < :today
+            """)
+    long countOverdueIssuedByStudentId(@Param("studentId") Long studentId, @Param("today") LocalDate today);
+
+    @EntityGraph(attributePaths = {"student", "owner", "equipment", "equipment.category"})
+    @Query("""
+            SELECT b FROM Booking b
+            WHERE b.owner.id = :ownerId
+              AND b.status IN :statuses
+            ORDER BY b.startDate ASC, b.id ASC
+            """)
+    List<Booking> findByOwnerIdAndStatusInOrderByStartDateAsc(
+            @Param("ownerId") Long ownerId,
+            @Param("statuses") Collection<BookingStatus> statuses
+    );
 }

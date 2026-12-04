@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0F172A">
+    <title>Owner handover &amp; QR inspection · ProtoPool</title>
+    <link rel="icon" href="/favicon.svg">
+    <link rel="stylesheet" href="/css/workspace.css">
+    <link rel="stylesheet" href="/css/inventory-workspace.css">
+    <link rel="stylesheet" href="/css/booking.css">
+</head>
+<body data-workspace="owner-handover-saas">
+<a class="skip" href="#main">Skip to handover workspace</a>
+<header class="topbar">
+    <div class="wide nav-row">
+        <a class="brand" href="/" aria-label="ProtoPool home"><img src="/favicon.svg" width="40" height="40" alt="">ProtoPool</a>
+        <nav aria-label="Primary">
+            <a href="/dashboard.html">Overview</a>
+            <a href="/my-equipment.html" class="custodian-nav" hidden>My equipment</a>
+            <a href="/inventory.html#overview" class="custodian-nav" hidden>Inventory</a>
+            <a href="/maintenance.html" class="custodian-nav" hidden>Maintenance</a>
+            <a href="/owner-bookings.html" class="custodian-nav" hidden>Bookings</a>
+            <a href="/owner-handover.html" class="custodian-nav" aria-current="page" hidden>Handover QR</a>
+            <a href="/owner-waitlist.html" class="custodian-nav" hidden>Waitlist</a>
+            <a href="/marketplace.html">Browse equipment</a>
+            <a href="/profile.html">Profile</a>
+            <button type="button" class="quiet" id="logout" hidden>Sign out</button>
+        </nav>
+    </div>
+</header>
+
+<main id="main" class="wide">
+    <p id="notice" class="notice" role="status" aria-live="polite"></p>
+    <div id="loading" class="stack" style="margin-top:1.5rem;" role="status" aria-label="Loading handover workspace">
+        <div class="skeleton"></div>
+        <div class="skeleton"></div>
+    </div>
+    <button id="retry" type="button" class="secondary" hidden>Retry loading</button>
+
+    <section id="restricted" class="panel" style="margin-top:2rem;" hidden>
+        <p class="kicker">Access restricted</p>
+        <h2>Verified custodian access required</h2>
+        <p>Only active, platform-verified equipment owners and club administrators can verify QR handover tokens, issue hardware, or log return inspections.</p>
+        <div class="actions" style="margin-top:1rem;">
+            <a class="primary button-link" id="restricted-verify" href="/verification.html" hidden>Manage verification</a>
+            <a class="secondary button-link" href="/dashboard.html">Back to dashboard</a>
+            <a class="secondary button-link" href="/marketplace.html">Browse equipment</a>
+        </div>
+    </section>
+
+    <div id="workspace-shell" class="saas-shell" hidden>
+        <aside>
+            <button id="mobile-menu-toggle" type="button" class="secondary mobile-menu-btn" aria-expanded="false" aria-controls="saas-sidebar">
+                Workspace menu
+            </button>
+            <div id="saas-sidebar" class="saas-sidebar"></div>
+        </aside>
+
+        <div class="saas-main section-stack">
+            <section class="page-hero">
+                <div>
+                    <p class="kicker">Physical custody &amp; QR verification</p>
+                    <h1 id="workspace-heading">Equipment Handover &amp; Inspection</h1>
+                    <p class="subtitle">Scan or verify single-use student QR tokens, assign serialized assets, log mandatory return inspections, and monitor overdue custody.</p>
+                </div>
+                <div class="hero-actions">
+                    <a class="secondary button-link" href="/owner-bookings.html">Booking Requests</a>
+                    <a class="secondary button-link" href="/maintenance.html">Maintenance</a>
+                    <a class="secondary button-link" href="/inventory.html#overview">Inventory</a>
+                    <button type="button" class="primary" id="hv-refresh-btn">Refresh Custody</button>
+                </div>
+            </section>
+
+            <div id="conflict-banner" class="conflict-banner" role="alert" hidden></div>
+
+            <div class="owner-kpis" aria-live="polite">
+                <article class="kpi-card"><span class="kpi-label">Upcoming pickups</span><span class="kpi-value" id="hv-kpi-pickups">—</span><span class="kpi-sub">CONFIRMED rentals</span></article>
+                <article class="kpi-card"><span class="kpi-label">Currently issued</span><span class="kpi-value" id="hv-kpi-issued">—</span><span class="kpi-sub">In student custody</span></article>
+                <article class="kpi-card"><span class="kpi-label">Overdue rentals</span><span class="kpi-value" id="hv-kpi-overdue">—</span><span class="kpi-sub">Past expected return</span></article>
+                <article class="kpi-card"><span class="kpi-label">Completed handovers</span><span class="kpi-value" id="hv-kpi-returned">—</span><span class="kpi-sub">Inspected &amp; returned</span></article>
+            </div>
+
+            <!-- QR Verification & Handover Confirmation -->
+            <section id="sec-scanner" class="panel">
+                <div class="section-head">
+                    <div>
+                        <p class="kicker">Two-step verified handover</p>
+                        <h2>QR Scanner &amp; Manual Token Verification</h2>
+                    </div>
+                    <span class="badge badge-available">Single-use SHA-256 verification</span>
+                </div>
+
+                <div class="scanner-grid">
+                    <div class="stack">
+                        <div class="scanner-video-box">
+                            <video id="hv-video" playsinline muted hidden></video>
+                            <p id="hv-cam-status" class="metadata" style="color:#e2e8f0;">Camera scanner inactive. Start camera on supported devices or paste the student's secure token below.</p>
+                        </div>
+                        <div class="booking-actions">
+                            <button type="button" class="secondary btn-sm" id="hv-start-cam">Start Camera Scanner</button>
+                            <button type="button" class="quiet btn-sm" id="hv-stop-cam" hidden>Stop Camera</button>
+                        </div>
+
+                        <form id="hv-verify-form" class="stack">
+                            <label class="field" for="hv-token-input">Manual verification token (accessible fallback)
+                                <input id="hv-token-input" name="token" type="text" maxlength="128" required placeholder="Paste PPQR1… token from student's QR screen">
+                            </label>
+                            <div class="booking-actions">
+                                <button type="submit" class="primary" id="hv-verify-btn">Verify QR / Token</button>
+                                <button type="button" class="secondary" id="hv-clear-preview" hidden>Clear</button>
+                            </div>
+                        </form>
+                        <p id="hv-verify-error" class="dialog-error" hidden></p>
+                    </div>
+
+                    <div id="hv-preview" class="empty-panel" aria-live="polite">
+                        <strong>Step 1: Verify Student QR Token</strong>
+                        <p class="metadata">Verification previews the booking, student details, and physical inventory without auto-issuing. Review details and confirm explicitly in Step 2.</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Overdue Rentals -->
+            <section id="sec-overdue" class="panel">
+                <div class="section-head">
+                    <div>
+                        <p class="kicker">Attention required</p>
+                        <h2>Overdue Rentals</h2>
+                    </div>
+                    <span class="badge badge-damaged" id="hv-overdue-badge">0 overdue</span>
+                </div>
+                <div id="hv-overdue-list" class="conflict-stack" aria-live="polite"></div>
+            </section>
+
+            <!-- Upcoming Pickups -->
+            <section id="sec-pickups" class="panel">
+                <div class="section-head">
+                    <div>
+                        <p class="kicker">Ready for handover</p>
+                        <h2>Upcoming Pickups (CONFIRMED)</h2>
+                    </div>
+                </div>
+                <div id="hv-pickups-list" class="booking-list" aria-live="polite"></div>
+            </section>
+
+            <!-- Currently Issued -->
+            <section id="sec-issued" class="panel">
+                <div class="section-head">
+                    <div>
+                        <p class="kicker">Active custody</p>
+                        <h2>Currently Issued Equipment (Expected Returns)</h2>
+                    </div>
+                </div>
+                <div id="hv-issued-list" class="booking-list" aria-live="polite"></div>
+            </section>
+
+            <!-- Completed Handovers & Custody Audit -->
+            <div class="columns" style="margin-top:0;">
+                <section id="sec-returned" class="panel">
+                    <div class="section-head">
+                        <div>
+                            <p class="kicker">Inspection archive</p>
+                            <h2>Completed Handovers</h2>
+                        </div>
+                    </div>
+                    <div id="hv-returned-list" class="booking-list" aria-live="polite"></div>
+                </section>
+
+                <section id="sec-events" class="panel">
+                    <div class="section-head">
+                        <div>
+                            <p class="kicker">Immutable audit log</p>
+                            <h2>Recent Custody Events</h2>
+                        </div>
+                    </div>
+                    <div id="hv-events-list" class="custody-timeline" aria-live="polite"></div>
+                </section>
+            </div>
+        </div>
+    </div>
+</main>
+
+<dialog id="custody-dialog" class="pp-dialog" aria-labelledby="custody-dialog-title">
+    <h2 id="custody-dialog-title">Custody &amp; inspection details</h2>
+    <div id="custody-dialog-body"></div>
+    <div class="dialog-actions">
+        <button type="button" class="primary" data-close-modal>Close</button>
+    </div>
+</dialog>
+
+<script type="module" src="/js/owner-handover.js"></script>
+</body>
+</html>
