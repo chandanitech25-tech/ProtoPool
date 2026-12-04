@@ -145,5 +145,15 @@ Detailed FIFO & DSA guide: [WAITLIST_AND_DSA.md](WAITLIST_AND_DSA.md).
 | `GET` | `/api/v1/owner/waitlist/summary` | Verified `OWNER` / `CLUB_ADMIN` | Returns owner-wide status counts and per-equipment waitlist breakdown |
 | `POST` | `/api/v1/admin/waitlist/reconcile` | `PLATFORM_ADMIN` | Manually triggers overdue waitlist expiry + strict FIFO promotion sweep (`WaitlistPromotionService`) |
 
+## 12. Student Frontend Integration Pages (Phase 5E)
+
+Detailed UI walkthrough: [STUDENT_BOOKING_UI.md](STUDENT_BOOKING_UI.md).
+
+- **`/equipment.html?id={id}`** — Live date availability (`GET /api/v1/equipment/{id}/availability`) + authoritative quote (`GET /api/v1/equipment/{id}/quote`) + `POST /api/v1/bookings` / `POST /api/v1/waitlist`
+- **`/my-bookings.html`** — Student KPI cards, filters, detail modal (`GET /api/v1/bookings/{id}`), cancellation (`POST /api/v1/bookings/{id}/cancel`)
+- **`/my-waitlist.html`** — FIFO queue positions (`GET /api/v1/waitlist`), leave (`POST /api/v1/waitlist/{id}/leave`), convert (`POST /api/v1/waitlist/{id}/convert`)
+- **`/notifications.html`** — Real in-app availability notifications (`GET /api/v1/waitlist/notifications`) + booking updates + navbar bell badge
+
+
 
 

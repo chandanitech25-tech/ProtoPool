@@ -60,3 +60,6 @@ Yeh guide ProtoPool ke Phases 1–4 (Foundation, Authentication/MySQL, Robotics 
 
 **Q9. How does Phase 5 compute availability and prevent double-booking or waitlist races?**  
 **A:** [BOOKING_ARCHITECTURE.md](BOOKING_ARCHITECTURE.md) aur [WAITLIST_AND_DSA.md](WAITLIST_AND_DSA.md) mein documented hai: `BookingAvailabilityService` healthy stock (`available + reserved + issued`) mein se `O(n log n)` sweep-line peak (`CONFIRMED` + `ISSUED`) subtract karta hai; booking & waitlist mutations `Isolation.READ_COMMITTED` + canonical `PESSIMISTIC_WRITE` (`EquipmentListing -> EquipmentInventory -> Booking -> WaitlistEntry`) use karti hain; aur waitlist promotions `@TransactionalEventListener(phase = AFTER_COMMIT)` + `REQUIRES_NEW` locks se run hoti hain.
+
+**Q10. How does the student booking frontend avoid race conditions and XSS while staying Vanilla JS?**  
+**A:** [STUDENT_BOOKING_UI.md](STUDENT_BOOKING_UI.md) mein documented hai: `booking-panel.js` fast date/quantity edits par `220ms` debouncing + `AbortController` + sequence counter use karta hai taaki purani slow responses naye quotation/availability UI ko overwrite na karein; authentication `HttpOnly` cookie + `X-XSRF-TOKEN` CSRF par rehta hai (kabhi `localStorage` nahi), aur sabhi dynamic DOM elements `document.createElement` + `.textContent` se bante hain (zero `innerHTML`).

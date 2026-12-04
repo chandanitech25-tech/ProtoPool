@@ -78,6 +78,7 @@ public class SecurityConfig {
                                 "/verification.html",
                                 "/dashboard.html",
                                 "/marketplace.html", "/equipment.html", "/my-equipment.html", "/wishlist.html",
+                                "/my-bookings.html", "/my-waitlist.html", "/notifications.html",
                                 "/inventory.html", "/maintenance.html",
                                 "/css/**",
                                 "/js/**",

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0F172A">
+    <title>My Waitlist · ProtoPool</title>
+    <link rel="icon" href="/favicon.svg">
+    <link rel="stylesheet" href="/css/workspace.css">
+    <link rel="stylesheet" href="/css/booking.css">
+</head>
+<body data-student="waitlist">
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar"><div class="wide nav-row">
+    <a class="brand" href="/" aria-label="ProtoPool home"><img src="/favicon.svg" alt="" width="40" height="40">ProtoPool</a>
+    <nav aria-label="Student waitlist navigation">
+        <a href="/marketplace.html">Marketplace</a>
+        <a href="/my-bookings.html">My Bookings</a>
+        <a href="/my-waitlist.html">My Waitlist</a>
+        <a href="/wishlist.html">Wishlist</a>
+        <a href="/dashboard.html">Workspace</a>
+        <button type="button" class="quiet" id="logout" hidden>Sign out</button>
+    </nav>
+</div></header>
+<main id="content" class="wide workspace">
+    <div class="section-head">
+        <div>
+            <p class="kicker">Strict FIFO queue</p>
+            <h1>My Waitlist</h1>
+            <p class="intro">Requests are notified strictly in First-In, First-Out order. Notifications offer an open window to request a booking and do not reserve inventory automatically.</p>
+        </div>
+        <div class="booking-actions">
+            <button type="button" id="refresh-waitlist" class="secondary">Refresh</button>
+            <a class="primary" href="/notifications.html">Open Notifications</a>
+        </div>
+    </div>
+
+    <p id="waitlist-notice" class="notice" role="status" aria-live="polite"></p>
+    <div id="waitlist-role-guard" class="empty-panel" hidden></div>
+
+    <div id="waitlist-view" hidden>
+        <form id="waitlist-filters" class="filter-bar">
+            <label class="field" for="wl-status">Status
+                <select id="wl-status" name="status">
+                    <option value="">All statuses</option>
+                    <option value="WAITING">Waiting in queue</option>
+                    <option value="NOTIFIED">Notified (action window open)</option>
+                    <option value="CONVERTED">Converted to booking</option>
+                    <option value="CANCELLED">Cancelled / Left</option>
+                    <option value="EXPIRED">Expired</option>
+                </select>
+            </label>
+            <label class="field" for="wl-sort">Sort
+                <select id="wl-sort" name="sort">
+                    <option value="newest">Newest entries</option>
+                    <option value="fifo">FIFO order</option>
+                </select>
+            </label>
+            <div class="booking-actions">
+                <button type="submit" class="primary">Apply</button>
+                <button type="button" id="wl-clear" class="secondary">Clear</button>
+            </div>
+        </form>
+
+        <div id="waitlist-list" class="booking-list" aria-live="polite"></div>
+
+        <nav class="pages" id="waitlist-pages" aria-label="Waitlist pagination" hidden>
+            <button type="button" id="wl-prev" class="secondary">Previous</button>
+            <span id="wl-page-label">Page 1 of 1</span>
+            <button type="button" id="wl-next" class="secondary">Next</button>
+        </nav>
+    </div>
+</main>
+<script type="module" src="/js/my-waitlist.js"></script>
+</body>
+</html>

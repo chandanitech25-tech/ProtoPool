@@ -8,12 +8,19 @@
     <link rel="icon" href="/favicon.svg">
     <link rel="stylesheet" href="/css/workspace.css">
     <link rel="stylesheet" href="/css/catalog.css">
+    <link rel="stylesheet" href="/css/booking.css">
 </head>
 <body data-catalog="wishlist">
 <a class="skip" href="#content">Skip to content</a>
 <header class="topbar"><div class="wide nav-row">
     <a class="brand" href="/" aria-label="ProtoPool home"><img src="/favicon.svg" alt="" width="40" height="40">ProtoPool</a>
-    <nav aria-label="Marketplace navigation"><a href="/marketplace.html">Marketplace</a><a href="/wishlist.html" aria-current="page">Wishlist</a><a href="/dashboard.html">Workspace</a></nav>
+    <nav aria-label="Marketplace navigation">
+        <a href="/marketplace.html">Marketplace</a>
+        <a href="/my-bookings.html" class="student-nav" hidden>My Bookings</a>
+        <a href="/my-waitlist.html" class="student-nav" hidden>My Waitlist</a>
+        <a href="/wishlist.html" aria-current="page">Wishlist</a>
+        <a href="/dashboard.html">Workspace</a>
+    </nav>
 </div></header>
 <main id="content"><header class="catalog-intro"><div class="wide catalog-intro-inner"><div><a class="crumb" href="/marketplace.html">Equipment marketplace</a><h1>Your wishlist</h1><p>Revisit equipment you’ve saved for your projects.</p></div></div></header>
 <section class="wide wishlist-wrap" aria-label="Saved equipment">

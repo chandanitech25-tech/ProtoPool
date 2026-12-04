@@ -1,4 +1,6 @@
 import {api} from "./api.js";
+import {mountBookingPanel} from "./booking-panel.js";
+import {initStudentNotificationBell} from "./booking-shared.js";
 
 const EQUIPMENT = "/api/v1/equipment";
 const WISHLIST = "/api/v1/wishlist";
@@ -371,7 +373,7 @@ async function details() {
         else $("#specs").replaceWith(make("p", "No technical specifications supplied."));
         wait.hidden = true;
         $("#detail").hidden = false;
-        await Promise.all([wireSave(item.id), related(item)]);
+        await Promise.all([wireSave(item.id), mountBookingPanel(item), related(item)]);
     } catch (error) {
         const missing = error.status === 404;
         showState(wait, missing ? "Listing unavailable" : "Couldn’t load this listing",
@@ -425,6 +427,7 @@ async function wishlist() {
 
 const initializers = {marketplace: browse, equipment: details, wishlist};
 initializers[document.body.dataset.catalog]();
+initStudentNotificationBell();
 window.addEventListener("pageshow", event => {
     if (event.persisted) location.reload();
 });

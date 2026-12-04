@@ -31,7 +31,8 @@
 - **5B (Completed):** Concurrency-safe `PENDING` student booking submission, immutable price snapshots, active duplicate protection, and isolated retrieval/summary APIs (`329c433`).
 - **5C (Completed):** Owner approval/rejection, atomic idempotent student/owner cancellation, stock conflict safety checks, and scheduled pending booking expiry (`c2df981`).
 - **5D (Completed):** Persistent FIFO waitlist queue (`idx_waitlist_fifo`), `AFTER_COMMIT` promotions on booking cancellation/expiry/maintenance/stock growth, strict head-of-line blocking, notification expiry scheduler, and atomic conversion into `PENDING` bookings.
-- **5E–5G (Next):** Booking & waitlist frontend UI, QR-based hardware pickup/return custody lifecycle (`CONFIRMED -> ISSUED -> RETURNED`), condition inspection, and overdue tracking.
+- **5E (Completed):** Interactive rental availability & quotation panel (`equipment.html`), `my-bookings.html`, `my-waitlist.html`, `notifications.html`, student notification bell, upgraded Student Hub on `dashboard.html`, and Playwright E2E regression tests.
+- **5F–5G (Next):** Owner Booking Requests & Conflicts Workspace UI, QR-based hardware pickup/return custody lifecycle (`CONFIRMED -> ISSUED -> RETURNED`), condition inspection, and overdue tracking.
 
 ## Phase 6: Intelligent Engineering Suite (DSA & COA)
 - Add `equipment_specs` COA metadata (voltage, current, buses, architecture).

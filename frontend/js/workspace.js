@@ -1,4 +1,5 @@
 import {api, ME, HISTORY, QUEUE} from "./api.js";
+import {BOOKINGS_API, WAITLIST_API, initStudentNotificationBell, link, make} from "./booking-shared.js";
 import {bindForm, message} from "./forms.js";
 
 const $ = selector => document.querySelector(selector);
@@ -6,7 +7,7 @@ const page = document.body.dataset.workspace;
 const roles = {STUDENT: "Student", OWNER: "Equipment owner", CLUB_ADMIN: "Club admin", PLATFORM_ADMIN: "Platform admin"};
 const statuses = {PENDING: "Pending", VERIFIED: "Approved", REJECTED: "Rejected"};
 const tools = {
-    STUDENT: ["My bookings", "Smart Project Builder"],
+    STUDENT: ["Smart Project Builder"],
     OWNER: ["Rental analytics"],
     CLUB_ADMIN: ["Resource bookings"]
 };
@@ -155,6 +156,43 @@ async function dashboard(data) {
     $("#dashboard-guidance").textContent = isApplicant(profile.role) && !data.privilegedFeaturesEnabled ?
         "Check your verification page for submission details and review updates." : data.verificationGuidance;
     $("#verify-action").hidden = !isApplicant(profile.role);
+    if (profile.role === "STUDENT") {
+        await initStudentNotificationBell();
+        const hub = $("#student-hub");
+        const grid = $("#student-nav-cards");
+        if (hub && grid) {
+            hub.hidden = false;
+            const [allBk, pendingBk, confirmedBk, allWl, notifs, wish] = await Promise.all([
+                api(BOOKINGS_API + "?size=1").catch(() => ({totalElements: 0})),
+                api(BOOKINGS_API + "?status=PENDING&size=1").catch(() => ({totalElements: 0})),
+                api(BOOKINGS_API + "?status=CONFIRMED&size=1").catch(() => ({totalElements: 0})),
+                api(WAITLIST_API + "?size=1").catch(() => ({totalElements: 0})),
+                api(WAITLIST_API + "/notifications").catch(() => []),
+                api("/api/v1/wishlist").catch(() => [])
+            ]);
+            const cards = [
+                ["Browse Equipment", "Search campus robotics kits, sensors, and lab hardware.", "Live catalog", "/marketplace.html", "Browse catalog"],
+                ["My Bookings", "Track pending approvals, confirmed slots, and cancellations.",
+                    `${allBk.totalElements || 0} total · ${pendingBk.totalElements || 0} pending · ${confirmedBk.totalElements || 0} confirmed`,
+                    "/my-bookings.html", "Open My Bookings"],
+                ["My Waitlist", "View live FIFO queue positions and convert open slots.",
+                    `${allWl.totalElements || 0} waitlist entries`, "/my-waitlist.html", "Open My Waitlist"],
+                ["Notifications", "Check open waitlist opportunities and booking updates.",
+                    `${Array.isArray(notifs) ? notifs.length : 0} open alerts`, "/notifications.html", "Open Notifications"],
+                ["Wishlist", "Revisit equipment saved for upcoming lab projects.",
+                    `${Array.isArray(wish) ? wish.length : 0} saved listings`, "/wishlist.html", "Open Wishlist"],
+                ["Profile", "Update your academic institution and contact details.",
+                    profile.institutionName || "Account verified", "/profile.html", "Manage Profile"]
+            ];
+            grid.replaceChildren(...cards.map(([titleText, desc, stat, href, ctaLabel]) => {
+                const card = make("article", null, "student-card");
+                const top = make("div");
+                top.append(make("p", stat, "card-stat"), make("h3", titleText), make("p", desc, "metadata"));
+                card.append(top, link(ctaLabel, href, "secondary"));
+                return card;
+            }));
+        }
+    }
     if (profile.role === "PLATFORM_ADMIN") {
         $("#tools").hidden = true;
         $("#review").hidden = false;

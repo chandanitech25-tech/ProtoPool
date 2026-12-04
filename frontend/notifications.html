@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0F172A">
+    <title>Notifications · ProtoPool</title>
+    <link rel="icon" href="/favicon.svg">
+    <link rel="stylesheet" href="/css/workspace.css">
+    <link rel="stylesheet" href="/css/booking.css">
+</head>
+<body data-student="notifications">
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar"><div class="wide nav-row">
+    <a class="brand" href="/" aria-label="ProtoPool home"><img src="/favicon.svg" alt="" width="40" height="40">ProtoPool</a>
+    <nav aria-label="Student notifications navigation">
+        <a href="/marketplace.html">Marketplace</a>
+        <a href="/my-bookings.html">My Bookings</a>
+        <a href="/my-waitlist.html">My Waitlist</a>
+        <a href="/wishlist.html">Wishlist</a>
+        <a href="/dashboard.html">Workspace</a>
+        <button type="button" class="quiet" id="logout" hidden>Sign out</button>
+    </nav>
+</div></header>
+<main id="content" class="wide workspace">
+    <div class="section-head">
+        <div>
+            <p class="kicker">In-app updates</p>
+            <h1>Notifications</h1>
+            <p class="intro">Real-time waitlist slot opportunities and recent rental booking updates.</p>
+        </div>
+        <div class="booking-actions">
+            <label class="check"><input type="checkbox" id="include-expired"> Include expired</label>
+            <button type="button" id="refresh-notifs" class="secondary">Refresh</button>
+        </div>
+    </div>
+
+    <p id="notif-notice" class="notice" role="status" aria-live="polite"></p>
+    <div id="notif-role-guard" class="empty-panel" hidden></div>
+
+    <div id="notif-view" hidden>
+        <section style="margin-bottom: 2rem;">
+            <div class="section-head" style="margin-bottom: .9rem;">
+                <h2>Waitlist availability alerts</h2>
+                <a href="/my-waitlist.html">Manage waitlist →</a>
+            </div>
+            <div id="waitlist-notifs" class="booking-list" aria-live="polite"></div>
+        </section>
+
+        <section>
+            <div class="section-head" style="margin-bottom: .9rem;">
+                <h2>Recent booking updates</h2>
+                <a href="/my-bookings.html">View all bookings →</a>
+            </div>
+            <div id="booking-updates" class="booking-list" aria-live="polite"></div>
+        </section>
+    </div>
+</main>
+<script type="module" src="/js/notifications.js"></script>
+</body>
+</html>

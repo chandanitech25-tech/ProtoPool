@@ -13,8 +13,8 @@ ProtoPool is a scalable peer-to-peer and institutional hardware-sharing platform
 - **Database:** MySQL 8+ (with H2 MySQL-mode for isolated tests and optional local `dev` fallback)
 - **Testing:** JUnit 5, Mockito, Spring MockMvc, multithreaded `ExecutorService` / `CountDownLatch` concurrency suites, Playwright/Chrome E2E regression, MySQL persistence & InnoDB concurrency tests, Python `unittest`
 - **Build & Tooling:** Maven Wrapper (`./mvnw`), Git
-- **Completed Scope:** Foundation, Identity & MySQL (Phases 1–2), Equipment Marketplace & Wishlist (Phase 3), Authoritative Inventory, Concurrency/DSA Verification, Maintenance Lifecycle, SaaS Owner Dashboard & Server CSV Exports (Phase 4)
-- **Planned Extensions:** Rental Booking & QR Issue/Return (Phase 5), DSA & COA Smart Builder/Compatibility Engines (Phase 6), Python Demand Forecasting (`analytics/`, Phase 7), optional C/C++ Hardware Integration (`hardware/`)
+- **Completed Scope:** Foundation, Identity & MySQL (Phases 1–2), Equipment Marketplace & Wishlist (Phase 3), Authoritative Inventory, Concurrency/DSA Verification, Maintenance Lifecycle, SaaS Owner Dashboard & Server CSV Exports (Phase 4), Rental Booking Architecture, Student Bookings, Owner Decisions, Intelligent FIFO Waitlist & Student Booking Frontend (Phase 5A–5E)
+- **Planned Extensions:** Owner Booking Decisions & QR Issue/Return UI (Phase 5F+), DSA & COA Smart Builder/Compatibility Engines (Phase 6), Python Demand Forecasting (`analytics/`, Phase 7), optional C/C++ Hardware Integration (`hardware/`)
 
 ---
 
@@ -37,21 +37,26 @@ ProtoPool/
 │   ├── future-schema.sql     # Future Phases 4-6 blueprint
 │   └── migrations/
 │       ├── V003__equipment_marketplace.sql   # Additive Phase 3 tables & 12 categories
-│       └── V004__inventory_management.sql    # Additive Phase 4 inventory, assets, movements & maintenance tables
+│       ├── V004__inventory_management.sql    # Additive Phase 4 inventory, assets, movements & maintenance tables
+│       └── V005__rental_bookings.sql         # Additive Phase 5 rental bookings, items & FIFO waitlist tables
 ├── docs/
-│   ├── API.md                # REST API reference (Phases 1-4)
+│   ├── API.md                # REST API reference (Phases 1-5E)
 │   ├── ARCHITECTURE.md       # Modular monolith architecture & locking hierarchy
 │   ├── CONCURRENCY_AND_DSA.md# Phase 4C multithreading, InnoDB locking & Big-O guide
-│   ├── DATABASE_SCHEMA.md    # ER diagram, 10-table MySQL guide & admin bootstrap
+│   ├── DATABASE_SCHEMA.md    # ER diagram, 13-table MySQL guide & admin bootstrap
 │   ├── INVENTORY_UI_AND_ACADEMIC_GUIDE.md # Phase 4E SaaS UI, XSS/CSV safety & viva notes
 │   ├── MAINTENANCE.md        # Phase 4D repair lifecycle, INR cost & anti-bypass rules
 │   ├── REQUIREMENTS.md       # Functional & non-functional requirements
-│   ├── ROADMAP.md            # Delivery plan (Phases 1-4 done, 5+ upcoming)
+│   ├── ROADMAP.md            # Delivery plan (Phases 1-5E done, 5F+ upcoming)
+│   ├── STUDENT_BOOKING_UI.md # Phase 5E student booking, availability & waitlist UI guide
 │   └── VIVA_GUIDE.md         # Academic concepts & viva Q&A
 ├── frontend/
 │   ├── index.html            # Customer-facing robotics marketplace homepage
 │   ├── marketplace.html      # Search, multi-filter, sort & pagination catalog
-│   ├── equipment.html        # Listing details, specs, wishlist & upcoming booking note
+│   ├── equipment.html        # Listing details, live IST availability checker, quote & booking/waitlist
+│   ├── my-bookings.html      # Student rental bookings dashboard, filters & cancellation modal
+│   ├── my-waitlist.html      # Student FIFO waitlist queue, deadlines & conversion
+│   ├── notifications.html    # Student waitlist availability alerts & booking updates
 │   ├── my-equipment.html     # Verified owner & club equipment CRUD
 │   ├── inventory.html        # SaaS inventory dashboard (overview, stock, assets, timeline, CSV exports)
 │   ├── maintenance.html      # Maintenance center (requests, repair lifecycle, INR spend & CSV export)
@@ -63,8 +68,8 @@ ProtoPool/
 │   ├── verification.html     # Owner & club verification workflow
 │   ├── diagnostics.html      # Admin-only backend health console
 │   ├── assets/               # Robotics hero, fallback & 9 illustrative sample WebPs
-│   ├── css/                  # styles.css, workspace.css, catalog.css, owner-equipment.css, inventory-workspace.css
-│   └── js/                   # ES modules: api.js, auth.js, main.js, catalog.js, owner-shell.js, inventory.js, maintenance.js, csv-export.js
+│   ├── css/                  # styles.css, workspace.css, catalog.css, owner-equipment.css, inventory-workspace.css, booking.css
+│   └── js/                   # ES modules: api.js, auth.js, main.js, catalog.js, workspace.js, owner-shell.js, inventory.js, maintenance.js, csv-export.js, booking-shared.js, booking-panel.js, my-bookings.js, my-waitlist.js, notifications.js
 └── backend/
     ├── mvnw                  # Maven Wrapper (auto-selects Java 25 on macOS)
     ├── mvnw.cmd

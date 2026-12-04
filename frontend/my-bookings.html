@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0F172A">
+    <title>My Bookings · ProtoPool</title>
+    <link rel="icon" href="/favicon.svg">
+    <link rel="stylesheet" href="/css/workspace.css">
+    <link rel="stylesheet" href="/css/booking.css">
+</head>
+<body data-student="bookings">
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar"><div class="wide nav-row">
+    <a class="brand" href="/" aria-label="ProtoPool home"><img src="/favicon.svg" alt="" width="40" height="40">ProtoPool</a>
+    <nav aria-label="Student booking navigation">
+        <a href="/marketplace.html">Marketplace</a>
+        <a href="/my-bookings.html">My Bookings</a>
+        <a href="/my-waitlist.html">My Waitlist</a>
+        <a href="/wishlist.html">Wishlist</a>
+        <a href="/dashboard.html">Workspace</a>
+        <button type="button" class="quiet" id="logout" hidden>Sign out</button>
+    </nav>
+</div></header>
+<main id="content" class="wide workspace">
+    <div class="section-head">
+        <div>
+            <p class="kicker">Student rentals</p>
+            <h1>My Bookings</h1>
+            <p class="intro">Track pending owner approvals, confirmed reservations, cancellations, and historical rental snapshots.</p>
+        </div>
+        <div class="booking-actions">
+            <button type="button" id="refresh-bookings" class="secondary">Refresh</button>
+            <a class="primary" href="/marketplace.html">Browse Equipment</a>
+        </div>
+    </div>
+
+    <p id="bookings-notice" class="notice" role="status" aria-live="polite"></p>
+    <div id="bookings-role-guard" class="empty-panel" hidden></div>
+
+    <div id="bookings-view" hidden>
+        <section class="kpi-strip" aria-label="Booking summary">
+            <article class="kpi-card"><span class="kpi-label">Total bookings</span><strong class="kpi-value" id="kpi-total">0</strong></article>
+            <article class="kpi-card"><span class="kpi-label">Pending approval</span><strong class="kpi-value" id="kpi-pending">0</strong></article>
+            <article class="kpi-card"><span class="kpi-label">Confirmed</span><strong class="kpi-value" id="kpi-confirmed">0</strong></article>
+            <article class="kpi-card"><span class="kpi-label">Cancelled</span><strong class="kpi-value" id="kpi-cancelled">0</strong></article>
+            <article class="kpi-card"><span class="kpi-label">Completed rentals</span><strong class="kpi-value" id="kpi-returned">0</strong></article>
+        </section>
+
+        <form id="booking-filters" class="filter-bar">
+            <label class="field" for="f-q">Search
+                <input id="f-q" name="q" type="search" maxlength="120" placeholder="Reference or equipment…">
+            </label>
+            <label class="field" for="f-status">Status
+                <select id="f-status" name="status">
+                    <option value="">All statuses</option>
+                    <option value="PENDING">Pending approval</option>
+                    <option value="CONFIRMED">Confirmed</option>
+                    <option value="ISSUED">Issued</option>
+                    <option value="RETURNED">Completed (Returned)</option>
+                    <option value="REJECTED">Rejected</option>
+                    <option value="CANCELLED">Cancelled</option>
+                    <option value="EXPIRED">Expired</option>
+                </select>
+            </label>
+            <label class="field" for="f-start">From date
+                <input id="f-start" name="startDateFrom" type="date">
+            </label>
+            <label class="field" for="f-end">To date
+                <input id="f-end" name="endDateTo" type="date">
+            </label>
+            <label class="field" for="f-sort">Sort
+                <select id="f-sort" name="sort">
+                    <option value="newest">Newest requests</option>
+                    <option value="startDateAsc">Pickup date (earliest)</option>
+                    <option value="startDateDesc">Pickup date (latest)</option>
+                </select>
+            </label>
+            <div class="booking-actions">
+                <button type="submit" class="primary">Apply</button>
+                <button type="button" id="f-clear" class="secondary">Clear</button>
+            </div>
+        </form>
+
+        <div id="bookings-list" class="booking-list" aria-live="polite"></div>
+
+        <nav class="pages" id="bookings-pages" aria-label="Bookings pagination" hidden>
+            <button type="button" id="bk-prev" class="secondary">Previous</button>
+            <span id="bk-page-label">Page 1 of 1</span>
+            <button type="button" id="bk-next" class="secondary">Next</button>
+        </nav>
+    </div>
+</main>
+<script type="module" src="/js/my-bookings.js"></script>
+</body>
+</html>

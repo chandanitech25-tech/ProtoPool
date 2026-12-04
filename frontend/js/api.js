@@ -8,6 +8,15 @@ const DEFAULT_TIMEOUT_MS = 5000;
 
 async function requestJson(path, options = {}) {
     const controller = new AbortController();
+    const externalSignal = options.signal;
+    const onExternalAbort = () => controller.abort();
+    if (externalSignal) {
+        if (externalSignal.aborted) {
+            controller.abort();
+        } else {
+            externalSignal.addEventListener("abort", onExternalAbort, {once: true});
+        }
+    }
     const timer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
     const startTime = performance.now();
 
@@ -34,6 +43,9 @@ async function requestJson(path, options = {}) {
         };
     } finally {
         clearTimeout(timer);
+        if (externalSignal) {
+            externalSignal.removeEventListener("abort", onExternalAbort);
+        }
     }
 }
 
@@ -69,13 +81,16 @@ async function csrfHeader() {
     return {"X-XSRF-TOKEN": decodeURIComponent(cookie.slice("XSRF-TOKEN=".length))};
 }
 
-export async function api(path, method = "GET", body) {
+export async function api(path, method = "GET", body, options = {}) {
     try {
         const headers = method === "GET" ? {} : await csrfHeader();
         const multipart = body instanceof FormData;
         if (body !== undefined && !multipart) headers["Content-Type"] = "application/json";
         const {ok, httpStatus, payload} = await requestJson(path, {
-            method, headers, body: multipart ? body : JSON.stringify(body)
+            method,
+            headers,
+            body: multipart ? body : JSON.stringify(body),
+            signal: options.signal
         });
         if (!ok || !payload.success) {
             if (httpStatus === 401 && document.body.dataset.workspace) {
@@ -86,6 +101,7 @@ export async function api(path, method = "GET", body) {
         }
         return payload.data;
     } catch (error) {
+        if (error.name === "AbortError" && options.signal?.aborted) throw error;
         if (error instanceof ApiError) throw error;
         throw new ApiError(0, "Connection interrupted. Refresh to check the latest state before trying again.");
     }

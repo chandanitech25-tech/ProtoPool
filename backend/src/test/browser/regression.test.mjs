@@ -340,9 +340,10 @@ test("homepage, sample assets, search filters, wishlist redirect, security and r
     await student.locator("#results .equipment-card").filter({hasText: "Bench Oscilloscope"})
         .getByRole("button", {name: "Saved in wishlist"}).waitFor();
 
-    // Equipment detail page shows upcoming booking note without fake booking form
+    // Equipment detail page shows live booking availability & quotation panel
     await student.locator("#results .equipment-card").filter({hasText: "Bench Oscilloscope"}).locator("a").first().click();
-    await hasText(student, ".upcoming-callout", "Rental booking · Coming soon");
+    await hasText(student, "#booking-panel", "Check dates & request rental");
+    await student.locator("#bk-quote-card").waitFor();
 
     // Responsive overflow check across desktop, tablet, and mobile viewports
     for (const viewport of [
@@ -596,4 +597,197 @@ test("verified owner inventory workspace, serialized assets, maintenance lifecyc
 
     assert.deepEqual(cleanConsoleErrors, [], "Unexpected owner UI console/page errors: " + cleanConsoleErrors.join("; "));
     assert.deepEqual(cleanFailedAssets, [], "Unexpected owner UI HTTP >=400 responses: " + cleanFailedAssets.join("; "));
+});
+
+test("student booking, live availability, quotation, waitlist FIFO, conversion, notifications and responsive layouts", async t => {
+    const anon = await tab(t);
+    for (const protectedRoute of ["/my-bookings.html", "/my-waitlist.html", "/notifications.html"]) {
+        await anon.goto(protectedRoute);
+        await anon.waitForURL("**/login.html?session=expired**");
+    }
+
+    const owner = await tab(t);
+    const admin = await tab(t);
+    await register(owner, "OWNER", "bkui-owner@example.test");
+    await hasText(owner, "#title", "Equipment owner dashboard");
+    await apply(owner, "ProtoPool Hardware Lab");
+    await login(admin, adminEmail);
+    await hasText(admin, "#title", "Platform admin dashboard");
+    await admin.locator("#queue article").filter({hasText: "ProtoPool Hardware Lab"})
+        .getByRole("button", {name: "Approve request"}).click();
+    await hasText(admin, "#queue-notice", "Request approved");
+
+    // Owner publishes 1-unit equipment (INR 250/day + INR 500 deposit)
+    await owner.goto("/my-equipment.html#new");
+    await owner.getByLabel("Equipment name").fill("Jetson Orin Nano Kit");
+    await owner.locator('select[name="categoryId"]').selectOption({index: 1});
+    await owner.getByLabel("Description", {exact: true}).fill("Edge AI robotics compute kit for autonomous navigation.");
+    await owner.getByLabel("Pickup location or institution").fill("Robotics Lab B-12");
+    await owner.getByLabel("Quantity", {exact: true}).fill("1");
+    await owner.locator('input[name="dailyRate"]').fill("250");
+    await owner.locator('input[name="deposit"]').fill("500");
+    await owner.locator("#save").click();
+    await hasText(owner, "#list", "Jetson Orin Nano Kit");
+
+    // Extract newly created equipmentId from owner marketplace listing
+    await owner.goto("/marketplace.html?q=Jetson");
+    const eqHref = await owner.locator("#results .equipment-card").filter({hasText: "Jetson Orin Nano Kit"})
+        .locator("a").first().getAttribute("href");
+    const eqId = new URL(eqHref, base).searchParams.get("id");
+
+    // Owner visiting equipment.html sees live quote/availability but cannot book as a student
+    await owner.goto(`/equipment.html?id=${eqId}`);
+    await hasText(owner, "#bk-role-note", "Only active STUDENT accounts can submit rental requests or join waitlists");
+    assert.equal(await owner.locator("#bk-submit-btn").isDisabled(), true);
+
+    // Student 1 signs up -> checks Dashboard 6 navigation cards -> opens equipment.html
+    const s1 = await tab(t);
+    const s1Console = [];
+    const s1Failed = [];
+    let allowExpectedError = false;
+    s1.on("console", msg => {
+        if (msg.type() === "error" && !allowExpectedError) s1Console.push(msg.text());
+    });
+    s1.on("pageerror", err => s1Console.push(err.message));
+    s1.on("response", res => {
+        if (res.status() >= 400 && !allowExpectedError) s1Failed.push(`${res.status()} ${res.url()}`);
+    });
+
+    await register(s1, "STUDENT", "bkui-s1@example.test");
+    await hasText(s1, "#title", "Student dashboard");
+    for (const cardLabel of ["Browse Equipment", "My Bookings", "My Waitlist", "Notifications", "Wishlist", "Profile"]) {
+        await hasText(s1, "#student-nav-cards", cardLabel);
+    }
+
+    await s1.goto(`/equipment.html?id=${eqId}`);
+    await hasText(s1, "#bk-avail-box", "Available");
+    await hasText(s1, "#qt-subtotal", "500.00");
+    await hasText(s1, "#qt-deposit", "500.00");
+    await hasText(s1, "#qt-total", "1,000.00");
+
+    // Invalid dates prevent submission cleanly
+    const origStart = await s1.locator("#bk-start").inputValue();
+    const origEnd = await s1.locator("#bk-end").inputValue();
+    await s1.locator("#bk-end").fill(origStart);
+    await s1.locator("#bk-end").dispatchEvent("change");
+    await hasText(s1, "#bk-avail-box", "Invalid rental selection");
+    assert.equal(await s1.locator("#bk-submit-btn").isDisabled(), true);
+
+    // Restore valid 4-day window (250 * 4 + 500 = 1,500.00) and submit PENDING booking request
+    const dStart = new Date(origStart + "T00:00:00Z");
+    dStart.setUTCDate(dStart.getUTCDate() + 4);
+    const futureEnd = dStart.toISOString().slice(0, 10);
+    await s1.locator("#bk-end").fill(futureEnd);
+    await s1.locator("#bk-end").dispatchEvent("change");
+    await hasText(s1, "#bk-avail-box", "Available");
+    await hasText(s1, "#qt-total", "1,500.00");
+
+    await s1.locator("#bk-notes").fill("Autonomous drone SLAM project");
+    await s1.locator("#bk-submit-btn").click();
+    await hasText(s1, "#bk-outcome", "PENDING");
+    const refText = await s1.locator("#bk-outcome .booking-ref").textContent();
+    assert.match(refText.trim(), /^PP-\d{8}-[A-Z0-9]{8}$/);
+
+    // Duplicate click on same active window surfaces clean 409 conflict
+    allowExpectedError = true;
+    await s1.locator("#bk-submit-btn").click();
+    await hasText(s1, "#bk-outcome", "Booking conflict");
+    allowExpectedError = false;
+
+    // Student 1 visits My Bookings -> inspects details modal & cancels PENDING booking cleanly
+    await s1.goto("/my-bookings.html");
+    await hasText(s1, "#kpi-pending", "1");
+    await hasText(s1, "#bookings-list", refText.trim());
+    await s1.locator("#bookings-list button[data-action='detail']").first().click();
+    await hasText(s1, "dialog.pp-dialog", "Daily rate snapshot");
+    await s1.locator("dialog.pp-dialog button", {hasText: "Close"}).click();
+
+    await s1.locator("#bookings-list button[data-action='cancel']").first().click();
+    await s1.locator("dialog.pp-dialog textarea").fill("Testing student cancellation");
+    await s1.locator("dialog.pp-dialog button", {hasText: "Confirm cancellation"}).click();
+    await hasText(s1, "#kpi-cancelled", "1");
+    await hasText(s1, "#bookings-list", "Cancelled");
+
+    // Re-submit and have verified owner approve via API -> equipment becomes unavailable (0 available)
+    const confirmedId = await s1.evaluate(async ({id, s, e}) => {
+        const {api} = await import("/js/api.js");
+        const created = await api("/api/v1/bookings", "POST", {
+            equipmentId: Number(id), startDate: s, endDate: e, requestedQuantity: 1
+        });
+        return created.id;
+    }, {id: eqId, s: origStart, e: futureEnd});
+
+    await owner.evaluate(async bId => {
+        const {api} = await import("/js/api.js");
+        await api(`/api/v1/owner/bookings/${bId}/approve`, "POST", {});
+    }, confirmedId);
+
+    // Student 2 & Student 3 check unavailable window -> Join FIFO waitlist (#1 and #2)
+    const s2 = await tab(t);
+    await register(s2, "STUDENT", "bkui-s2@example.test");
+    await hasText(s2, "#title", "Student dashboard");
+    await s2.goto(`/equipment.html?id=${eqId}`);
+    await s2.locator("#bk-end").fill(futureEnd);
+    await s2.locator("#bk-end").dispatchEvent("change");
+    await hasText(s2, "#bk-avail-box", "Insufficient capacity");
+    await s2.locator("#wl-join-btn").click();
+    await hasText(s2, "#bk-outcome", "FIFO position #1");
+
+    const s3 = await tab(t);
+    await register(s3, "STUDENT", "bkui-s3@example.test");
+    await hasText(s3, "#title", "Student dashboard");
+    await s3.goto(`/equipment.html?id=${eqId}`);
+    await s3.locator("#bk-end").fill(futureEnd);
+    await s3.locator("#bk-end").dispatchEvent("change");
+    await hasText(s3, "#bk-avail-box", "Insufficient capacity");
+    await s3.locator("#wl-join-btn").click();
+    await hasText(s3, "#bk-outcome", "FIFO position #2");
+
+    // Student 3 checks My Waitlist and leaves queue
+    await s3.goto("/my-waitlist.html");
+    await hasText(s3, "#waitlist-list", "FIFO Position #2");
+    await s3.locator("#waitlist-list button[data-action='leave']").first().click();
+    await s3.locator("dialog.pp-dialog button", {hasText: "Leave waitlist"}).click();
+    await hasText(s3, "#waitlist-list", "Cancelled");
+
+    // Student 1 cancels confirmed booking -> triggers real AFTER_COMMIT notification for Student 2!
+    await s1.goto("/my-bookings.html");
+    await s1.locator("#bookings-list article").filter({hasText: "Confirmed"}).getByRole("button", {name: "Cancel booking"}).click();
+    await s1.locator("dialog.pp-dialog button", {hasText: "Confirm cancellation"}).click();
+    await hasText(s1, "#kpi-confirmed", "0");
+
+    // Student 2 sees notification bell alert, visits Notifications, and converts into PENDING booking
+    await s2.goto("/dashboard.html");
+    await hasText(s2, "#nav-notifications-link", "1");
+    await s2.locator("#nav-notifications-link").click();
+    await s2.waitForURL("**/notifications.html");
+    await hasText(s2, "#waitlist-notifs", "Jetson Orin Nano Kit");
+    await s2.locator("#waitlist-notifs button[data-convert-id]").first().click();
+    await hasText(s2, "#notif-notice", "PENDING owner approval");
+
+    await s2.goto("/my-waitlist.html");
+    await hasText(s2, "#waitlist-list", "Converted to booking");
+    await s2.goto("/notifications.html");
+    await s2.locator("#include-expired").check();
+    await s2.waitForLoadState("networkidle");
+    await s2.goto("/my-bookings.html");
+    await hasText(s2, "#kpi-pending", "1");
+
+    // Responsive check across Desktop (1280), Tablet (768), and Mobile (390) on all new pages
+    for (const viewport of [
+        {width: 1280, height: 800},
+        {width: 768, height: 1024},
+        {width: 390, height: 844}
+    ]) {
+        await s1.setViewportSize(viewport);
+        for (const route of [`/equipment.html?id=${eqId}`, "/my-bookings.html", "/my-waitlist.html", "/notifications.html", "/dashboard.html"]) {
+            await s1.goto(route);
+            await s1.waitForLoadState("networkidle");
+            const overflow = await s1.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+            assert.equal(overflow, false, `Horizontal overflow at ${viewport.width}px on ${route}`);
+        }
+    }
+
+    assert.deepEqual(s1Console, [], "Unexpected student UI console/page errors: " + s1Console.join("; "));
+    assert.deepEqual(s1Failed, [], "Unexpected student UI HTTP >=400 responses: " + s1Failed.join("; "));
 });

@@ -7,6 +7,7 @@
     <title>Workspace overview · ProtoPool</title>
     <link rel="icon" href="/favicon.svg">
     <link rel="stylesheet" href="/css/workspace.css">
+    <link rel="stylesheet" href="/css/booking.css">
 </head>
 <body data-workspace="dashboard">
     <a class="skip" href="#content">Skip to content</a>
@@ -20,6 +21,8 @@
             <a href="/inventory.html#movements" class="custodian-nav" hidden>Movements</a>
             <a href="/inventory.html#reports" class="custodian-nav" hidden>Reports</a>
             <a href="/marketplace.html">Browse equipment</a>
+            <a href="/my-bookings.html" class="student-nav" hidden>My Bookings</a>
+            <a href="/my-waitlist.html" class="student-nav" hidden>My Waitlist</a>
             <a href="/wishlist.html">Wishlist</a>
             <a href="/verification.html" id="verification-link" hidden>Verification</a>
             <a href="/profile.html">Profile</a>
@@ -33,7 +36,11 @@
         <div id="loading" role="status">Loading your workspace…</div>
         <button type="button" id="retry" class="secondary" hidden>Retry loading</button>
         <div id="view" hidden><div class="overview-banner"><div><p class="kicker">Your workspace</p><h2 id="welcome"></h2><p id="dashboard-guidance"></p></div></div>
- <div class="columns"><div class="stack"><section class="panel" id="owner-inventory" hidden>
+ <div class="columns"><div class="stack"><section class="panel" id="student-hub" hidden>
+     <h2>Student rental hub</h2>
+     <p class="metadata">Manage bookings, waitlist positions, availability alerts, and saved robotics kits.</p>
+     <div class="student-grid" id="student-nav-cards"></div>
+ </section><section class="panel" id="owner-inventory" hidden>
      <h2>My equipment &amp; operations</h2><p id="inventory-summary" role="status">Loading inventory…</p>
      <p id="maintenance-brief" role="status"></p>
      <a class="action" href="/inventory.html#overview">Open inventory dashboard</a>
