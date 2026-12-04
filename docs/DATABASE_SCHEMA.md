@@ -1,9 +1,10 @@
 # ProtoPool database guide
 
-Phase 2 aur Phase 3 mein chheh (6) tables active hain:
+Phase 2, Phase 3 aur Phase 4 mein **10 active MySQL tables** hain:
 - **Phase 2 baseline ([schema.sql](../database/schema.sql)):** `users` aur `verification_requests`.
 - **Phase 3 marketplace migration ([V003__equipment_marketplace.sql](../database/migrations/V003__equipment_marketplace.sql)):** `equipment_categories`, `equipment_listings`, `equipment_specifications`, aur `equipment_wishlist`.
-- **Future blueprint:** [future-schema.sql](../database/future-schema.sql) Phases 4–6 ke liye hai.
+- **Phase 4 inventory & maintenance migration ([V004__inventory_management.sql](../database/migrations/V004__inventory_management.sql)):** `equipment_inventory`, `equipment_assets`, `inventory_movements`, aur `maintenance_records`.
+- **Future blueprint:** [future-schema.sql](../database/future-schema.sql) Phases 5–7 (Bookings, COA specs, analytics) ke liye hai.
 
 ## Local MySQL setup
 
@@ -95,6 +96,12 @@ erDiagram
     EQUIPMENT_LISTINGS ||--o{ EQUIPMENT_SPECIFICATIONS : describes
     USERS ||--o{ EQUIPMENT_WISHLIST : saves
     EQUIPMENT_LISTINGS ||--o{ EQUIPMENT_WISHLIST : bookmarked_in
+    EQUIPMENT_LISTINGS ||--|| EQUIPMENT_INVENTORY : tracks_stock
+    EQUIPMENT_LISTINGS ||--o{ EQUIPMENT_ASSETS : serializes
+    EQUIPMENT_LISTINGS ||--o{ INVENTORY_MOVEMENTS : audits
+    EQUIPMENT_ASSETS o|--o{ INVENTORY_MOVEMENTS : movement_unit
+    EQUIPMENT_LISTINGS ||--o{ MAINTENANCE_RECORDS : repairs
+    EQUIPMENT_ASSETS o|--o{ MAINTENANCE_RECORDS : repaired_unit
 ```
 
 ### Phase 3 Marketplace Tables (`V003__equipment_marketplace.sql`)
@@ -105,6 +112,17 @@ erDiagram
 | `equipment_listings` | `FK (owner_id -> users.id)`, `FK (category_id -> equipment_categories.id)`, `CHECK` constraints (`quantity > 0`, `daily_rate >= 0`, `deposit >= 0`, `replacement_cost >= 0`, `condition_grade`, `status`), optimistic `version`, and indexes (`idx_listing_latest`, `idx_listing_price`, `idx_listing_category`, `idx_listing_owner`). |
 | `equipment_specifications` | Composite `PRIMARY KEY (equipment_id, spec_key)`, `FK (equipment_id -> equipment_listings.id)` — normalized key-value specs. |
 | `equipment_wishlist` | `PRIMARY KEY (id)`, `UNIQUE (user_id, equipment_id)`, `FK (user_id -> users.id)`, `FK (equipment_id -> equipment_listings.id)` — prevents duplicate wishlist rows. |
+
+### Phase 4 Inventory & Maintenance Tables (`V004__inventory_management.sql`)
+
+| Table | Constraints & Indexes |
+|---|---|
+| `equipment_inventory` | `PRIMARY KEY (equipment_id)` (1:1 shared PK FK to `equipment_listings`), `CHECK` constraints ensuring all 6 buckets (`available`, `reserved`, `issued`, `damaged`, `maintenance`, `retired`) & `low_stock_threshold >= 0`, `tracking_mode IN ('BULK','SERIALIZED','HYBRID')`, `@Version`, index `(available_quantity, low_stock_threshold)`. |
+| `equipment_assets` | `PRIMARY KEY (id)`, `UNIQUE (asset_code)` (`uq_asset_code`), `FK (equipment_id)`, `status`/`condition_grade` checks, `@Version`, indexes `(equipment_id, status)` and `(serial_number)`. |
+| `inventory_movements` | Append-only ledger (`PRIMARY KEY (id)`), `FK (equipment_id)`, nullable `FK (asset_id)`, `FK (performed_by_user_id)`, `movement_type`/`previous_status`/`new_status` checks, `available_after >= 0`, indexes `(equipment_id, created_at, id)` and `(performed_by_user_id, created_at)`. |
+| `maintenance_records` | `PRIMARY KEY (id)`, `FK (equipment_id)`, nullable `FK (asset_id)`, `FK (reported_by_user_id)`, nullable `FK (completed_by_user_id)`, `CHECK` (`quantity > 0`, `source_status IN ('AVAILABLE','DAMAGED')`, `status`, `maintenance_cost IS NULL OR >= 0`), `@Version`, indexes `(equipment_id, status, reported_at)` and `(status, reported_at)`. |
+
+> Notice: `-Pmysql-smoke` executes both `MysqlPersistenceIT` (creates identifiable `smoke-...` accounts retained for inspection) and `MysqlConcurrencyIT` (creates & automatically cleans up isolated `smoke-conc-...` concurrency test rows after testing real InnoDB locking).
 
 Browser form → authenticated controller → service transaction → Spring Data repository → Hibernate → JDBC connection → MySQL/InnoDB. Approval mein request ka decision aur applicant ka verification status ek transaction mein save hote hain. Browser ko public response DTO milta hai.
 

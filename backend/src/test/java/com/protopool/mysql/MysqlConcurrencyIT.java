@@ -141,6 +141,47 @@ class MysqlConcurrencyIT {
                 int listingQty = owner.call("GET", "/api/v1/equipment/" + bulkEqId, null, 200)
                         .at("/quantity").asInt();
                 assertEquals(invAvail, listingQty, "Listing quantity and authoritative inventory must match");
+
+                // Scenario E: Real MySQL Maintenance Lifecycle, Bypass Prevention & Concurrent Completion
+                long maintEqId = createListing(owner, categoryId, "Smoke Conc Maint " + tag, 2);
+                createdEqIds.add(maintEqId);
+                long maintId = owner.call("POST", "/api/v1/owner/maintenance", Map.of(
+                        "equipmentId", maintEqId,
+                        "quantity", 1,
+                        "sourceStatus", "AVAILABLE",
+                        "issueDescription", "MySQL InnoDB maintenance lock & cost persistence check",
+                        "estimatedCost", 250.00
+                ), 201).get("id").asLong();
+                assertEquals(1, owner.call("GET", "/api/v1/owner/inventory/" + maintEqId, null, 200)
+                        .at("/stock/maintenanceQuantity").asInt());
+
+                // Bypassing active maintenance via generic adjust must fail cleanly with 400
+                assertEquals(400, owner.send("POST", "/api/v1/owner/inventory/" + maintEqId + "/adjust", Map.of(
+                        "fromStatus", "MAINTENANCE", "toStatus", "AVAILABLE",
+                        "quantity", 1, "reason", "MySQL bypass attempt")).statusCode());
+
+                owner.call("POST", "/api/v1/owner/maintenance/" + maintId + "/start",
+                        Map.of("notes", "Started on MySQL", "estimatedCost", 300.00), 200);
+
+                // Concurrent completion race against MySQL InnoDB -> exactly 1 succeeds, 3 fail cleanly
+                List<Integer> completeStatuses = runConcurrentClients(4, idx -> {
+                    Client c = new Client(server.origin);
+                    c.login(ownerEmail, password);
+                    return c.send("POST", "/api/v1/owner/maintenance/" + maintId + "/complete", Map.of(
+                            "maintenanceCost", 425.50,
+                            "resolutionNotes", "MySQL concurrent repair #" + idx)).statusCode();
+                });
+                assertEquals(1, completeStatuses.stream().filter(s -> s == 200).count());
+                assertEquals(3, completeStatuses.stream().filter(s -> s == 400 || s == 409).count());
+                assertEquals(0, completeStatuses.stream().filter(s -> s >= 500).count());
+
+                assertEquals(2, owner.call("GET", "/api/v1/owner/inventory/" + maintEqId, null, 200)
+                        .at("/stock/availableQuantity").asInt());
+                assertEquals(0, owner.call("GET", "/api/v1/owner/inventory/" + maintEqId, null, 200)
+                        .at("/stock/maintenanceQuantity").asInt());
+                JsonNode maintSummary = owner.call("GET", "/api/v1/owner/maintenance/summary", null, 200);
+                assertEquals("INR", maintSummary.get("currency").asText());
+                assertEquals(425.50, maintSummary.get("totalMaintenanceCost").asDouble(), 0.001);
             } finally {
                 cleanupTestData(db, createdEqIds, List.of(adminEmail, ownerEmail));
             }
@@ -199,6 +240,7 @@ class MysqlConcurrencyIT {
         db.setAutoCommit(false);
         try {
             for (Long eqId : equipmentIds) {
+                deleteByLong(db, "DELETE FROM maintenance_records WHERE equipment_id = ?", eqId);
                 deleteByLong(db, "DELETE FROM inventory_movements WHERE equipment_id = ?", eqId);
                 deleteByLong(db, "DELETE FROM equipment_assets WHERE equipment_id = ?", eqId);
                 deleteByLong(db, "DELETE FROM equipment_inventory WHERE equipment_id = ?", eqId);

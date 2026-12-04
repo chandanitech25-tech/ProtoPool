@@ -3,6 +3,7 @@ package com.protopool.config;
 import com.protopool.auth.security.JwtAuthenticationFilter;
 import com.protopool.auth.security.RestAccessDeniedHandler;
 import com.protopool.auth.security.RestAuthenticationEntryPoint;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
@@ -67,6 +68,7 @@ public class SecurityConfig {
                         .accessDeniedHandler(accessDeniedHandler)
                 )
                 .authorizeHttpRequests(auth -> auth
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                         .requestMatchers(
                                 "/",
                                 "/index.html",
@@ -76,6 +78,7 @@ public class SecurityConfig {
                                 "/verification.html",
                                 "/dashboard.html",
                                 "/marketplace.html", "/equipment.html", "/my-equipment.html", "/wishlist.html",
+                                "/inventory.html", "/maintenance.html",
                                 "/css/**",
                                 "/js/**",
                                 "/assets/**",

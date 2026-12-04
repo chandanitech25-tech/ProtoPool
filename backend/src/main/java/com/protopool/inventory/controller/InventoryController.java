@@ -13,10 +13,17 @@ import com.protopool.inventory.dto.InventoryDtos.RegisterAssetRequest;
 import com.protopool.inventory.dto.InventoryDtos.UpdateAssetRequest;
 import com.protopool.inventory.dto.InventoryDtos.UpdateThresholdRequest;
 import com.protopool.inventory.model.InventoryStatus;
+import com.protopool.inventory.service.CsvExportService;
 import com.protopool.inventory.service.InventoryService;
 import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -40,9 +47,11 @@ import java.util.List;
 public class InventoryController {
 
     private final InventoryService inventoryService;
+    private final CsvExportService csvExportService;
 
-    public InventoryController(InventoryService inventoryService) {
+    public InventoryController(InventoryService inventoryService, CsvExportService csvExportService) {
         this.inventoryService = inventoryService;
+        this.csvExportService = csvExportService;
     }
 
     @GetMapping("/summary")
@@ -188,5 +197,66 @@ public class InventoryController {
                 "Equipment movement history",
                 inventoryService.getEquipmentMovements(equipmentId, principal.getName(), page, size)
         );
+    }
+
+    @GetMapping("/export")
+    public ResponseEntity<StreamingResponseBody> exportInventory(
+            Principal principal,
+            @RequestParam(required = false) String q,
+            @RequestParam(defaultValue = "false") boolean lowStockOnly
+    ) {
+        return csvResponse("protopool-inventory.csv", csvExportService.exportInventory(principal.getName(), q, lowStockOnly));
+    }
+
+    @GetMapping("/low-stock/export")
+    public ResponseEntity<StreamingResponseBody> exportLowStock(Principal principal) {
+        return csvResponse("protopool-low-stock.csv", csvExportService.exportLowStock(principal.getName()));
+    }
+
+    @GetMapping("/assets/export")
+    public ResponseEntity<StreamingResponseBody> exportAllAssets(
+            Principal principal,
+            @RequestParam(required = false) Long equipmentId,
+            @RequestParam(required = false) InventoryStatus status,
+            @RequestParam(required = false) String q
+    ) {
+        return csvResponse("protopool-assets.csv", csvExportService.exportAssets(principal.getName(), equipmentId, status, q));
+    }
+
+    @GetMapping("/{equipmentId}/assets/export")
+    public ResponseEntity<StreamingResponseBody> exportEquipmentAssets(
+            Principal principal,
+            @PathVariable Long equipmentId,
+            @RequestParam(required = false) InventoryStatus status,
+            @RequestParam(required = false) String q
+    ) {
+        return csvResponse("protopool-assets-" + equipmentId + ".csv",
+                csvExportService.exportAssets(principal.getName(), equipmentId, status, q));
+    }
+
+    @GetMapping("/movements/export")
+    public ResponseEntity<StreamingResponseBody> exportAllMovements(
+            Principal principal,
+            @RequestParam(required = false) Long equipmentId
+    ) {
+        return csvResponse("protopool-movements.csv", csvExportService.exportMovements(principal.getName(), equipmentId));
+    }
+
+    @GetMapping("/{equipmentId}/movements/export")
+    public ResponseEntity<StreamingResponseBody> exportEquipmentMovements(
+            Principal principal,
+            @PathVariable Long equipmentId
+    ) {
+        return csvResponse("protopool-movements-" + equipmentId + ".csv",
+                csvExportService.exportMovements(principal.getName(), equipmentId));
+    }
+
+    public static ResponseEntity<StreamingResponseBody> csvResponse(String filename, StreamingResponseBody body) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(new MediaType("text", "csv", java.nio.charset.StandardCharsets.UTF_8));
+        headers.setContentDisposition(ContentDisposition.attachment().filename(filename).build());
+        headers.setCacheControl(CacheControl.noStore());
+        headers.add("X-Content-Type-Options", "nosniff");
+        return new ResponseEntity<>(body, headers, HttpStatus.OK);
     }
 }

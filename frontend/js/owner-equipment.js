@@ -61,10 +61,12 @@ function listingRow(listing) {
     const actions = el("div", undefined, "actions");
     const edit = el("a", "Edit", "secondary button-link");
     edit.href = "#edit-" + listing.id;
+    const stockLink = el("a", "Stock & assets", "secondary button-link");
+    stockLink.href = "/inventory.html?equipmentId=" + listing.id + "#stock";
     const toggle = el("button", listing.status === "ACTIVE" ? "Deactivate" : "Activate", "quiet");
     toggle.type = "button";
     toggle.addEventListener("click", () => changeStatus(listing, toggle));
-    actions.append(edit, toggle);
+    actions.append(edit, stockLink, toggle);
     row.append(details, actions);
     return row;
 }
@@ -203,6 +205,9 @@ async function init() {
             $("#restricted").hidden = false;
             $("#verification").hidden = !applicant;
             return;
+        }
+        for (const navItem of document.querySelectorAll(".custodian-nav")) {
+            navItem.hidden = false;
         }
         const [rows, categories] = await Promise.all([api(OWNER), api("/api/v1/categories")]);
         listings = rows;

@@ -17,24 +17,26 @@
 ## Phase 3: Equipment Marketplace, Owner Inventory & Wishlist (Completed)
 - Run additive `V003__equipment_marketplace.sql` migration (`equipment_categories`, `equipment_listings`, `equipment_specifications`, `equipment_wishlist`) + 12 seeded categories.
 - Implement public search/filtering/sorting/pagination (`GET /api/v1/equipment`), details, categories, and wishlist CRUD.
-- Implement verified owner/club inventory management (`/api/v1/owner/equipment/**`) with `@Version` optimistic locking, cross-owner isolation, and sanitized image upload (`LocalListingImages`).
-- Build customer-facing homepage (`index.html`), `marketplace.html`, `equipment.html`, `my-equipment.html`, `wishlist.html`, optimized `.webp` sample/fallback assets, and opt-in `DemoEquipmentSeeder`.
-- Verify all 25+ Java tests, 7 Playwright Chrome tests, MySQL restart-persistence test, and Python tests.
+- Implement verified owner/club listings (`/api/v1/owner/equipment/**`) with `@Version` optimistic locking, cross-owner isolation, and sanitized JPEG upload pipeline (`LocalListingImages`).
+- Build customer homepage (`index.html`), `marketplace.html`, `equipment.html`, `my-equipment.html`, `wishlist.html`, `.webp` sample/fallback assets, and opt-in `DemoEquipmentSeeder`.
 
-## Phase 4: Booking Engine, Concurrency & QR Tracking (Next)
-- Build availability calendar API using interval-overlap detection.
-- Implement concurrency-safe reservation service (transactional row locking + optimistic version checks).
-- Add FIFO / priority waiting-list queue with automatic promotion notifications on cancellation.
-- Implement QR-based issue & return verification with mandatory condition inspection logging.
-- Add multi-threaded concurrent booking stress tests proving zero double-bookings.
+## Phase 4: Inventory, Concurrency, Maintenance & SaaS Workspace (Completed)
+- **4A–4B (Inventory Architecture & Backend):** Apply `V004__inventory_management.sql` (`equipment_inventory`, `equipment_assets`, `inventory_movements`, `maintenance_records`), backfill existing listings, enforce single authoritative stock buckets (`BULK`, `SERIALIZED`, `HYBRID`), asset registration, low-stock thresholds, and immutable audit ledger.
+- **4C (Concurrency Safety & DSA):** Enforce strict canonical lock hierarchy (`EquipmentListing -> EquipmentInventory -> EquipmentAsset -> MaintenanceRecord`), map `@Version`/`PESSIMISTIC_WRITE`/unique constraint conflicts cleanly to `409 Conflict`, add multithreaded H2 & real MySQL InnoDB concurrency suites, and document Big-O analysis (`docs/CONCURRENCY_AND_DSA.md`).
+- **4D (Maintenance Lifecycle Backend):** Implement full damage reporting & repair lifecycle (`OPEN`, `IN_PROGRESS`, `COMPLETED`, `RETIRED`, `CANCELLED`), INR `BigDecimal` cost summaries, anti-bypass guards on generic `/adjust`, and concurrent completion/cancellation protection (`docs/MAINTENANCE.md`).
+- **4E–4H (SaaS Owner Workspace, Server CSV Exports & Showcase):** Build `inventory.html` & `maintenance.html`, streaming formula-safe server CSV exports (`CsvExportService`), opt-in showcase seeder (`DemoWorkspaceSeeder`), full Playwright Chrome responsive/workflow verification, and security QA.
 
-## Phase 5: Intelligent Engineering Suite (DSA & COA)
+## Phase 5: Rental Booking Engine & QR Issue/Return Tracking (Next)
+- Build availability calendar & rental booking API using interval-overlap detection (`RESERVED` & `ISSUED` transitions).
+- Implement FIFO / priority waitlist queue with automatic promotion notifications on cancellation.
+- Add QR-based hardware issue & return verification with mandatory pre/post condition logging.
+- Build Student `My bookings` and Owner checkout workflows + multi-threaded concurrent booking stress tests.
+
+## Phase 6: Intelligent Engineering Suite (DSA & COA)
 - Add `equipment_specs` COA metadata (voltage, current, buses, architecture).
-- Build **Hardware Compatibility Checker** (flags voltage mismatches, current overloads, bus conflicts).
-- Build **Smart Project Builder** & **Budget Optimizer** (knapsack/constraint-satisfaction optimizer).
-- Build **Alternative Component Recommender** (graph/attribute similarity ranking).
+- Build **Hardware Compatibility Checker** (voltage mismatch, current overload, bus conflicts).
+- Build **Smart Project Builder**, **Budget Optimizer** (knapsack optimization), and **Alternative Component Recommender**.
 
-## Phase 6: Dashboards, Analytics & Forecasting
-- Build dedicated Student, Owner, and Admin analytics views.
-- Implement startup KPIs: utilization rate, idle-asset recovery, revenue, and damage incidence.
-- Integrate `analytics/` Python forecasting pipeline once sufficient booking history exists.
+## Phase 7: Analytics & Demand Forecasting
+- Implement startup KPIs: asset utilization rate, idle-asset recovery, revenue, and damage incidence trends.
+- Integrate `analytics/` Python forecasting pipeline once sufficient booking history accumulates.

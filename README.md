@@ -11,9 +11,10 @@ ProtoPool is a scalable peer-to-peer and institutional hardware-sharing platform
 - **Frontend:** HTML5, CSS3, Vanilla JavaScript (ES Modules)
 - **Backend:** Java 25 (LTS), Spring Boot 3.5.16, Spring MVC, Spring Security, Hibernate / Spring Data JPA, Bean Validation, Actuator
 - **Database:** MySQL 8+ (with H2 MySQL-mode for isolated tests and optional local `dev` fallback)
-- **Testing:** JUnit 5, Mockito, Spring MockMvc, Playwright/Chrome regression, MySQL restart-persistence integration test, Python `unittest`
+- **Testing:** JUnit 5, Mockito, Spring MockMvc, multithreaded `ExecutorService` / `CountDownLatch` concurrency suites, Playwright/Chrome E2E regression, MySQL persistence & InnoDB concurrency tests, Python `unittest`
 - **Build & Tooling:** Maven Wrapper (`./mvnw`), Git
-- **Planned Extensions:** Concurrency-safe booking & QR issue/return (Phase 4), DSA & COA smart builder/compatibility engines (Phase 5), Python demand forecasting (`analytics/`, Phase 6), optional C/C++ hardware integration (`hardware/`)
+- **Completed Scope:** Foundation, Identity & MySQL (Phases 1–2), Equipment Marketplace & Wishlist (Phase 3), Authoritative Inventory, Concurrency/DSA Verification, Maintenance Lifecycle, SaaS Owner Dashboard & Server CSV Exports (Phase 4)
+- **Planned Extensions:** Rental Booking & QR Issue/Return (Phase 5), DSA & COA Smart Builder/Compatibility Engines (Phase 6), Python Demand Forecasting (`analytics/`, Phase 7), optional C/C++ Hardware Integration (`hardware/`)
 
 ---
 
@@ -35,19 +36,25 @@ ProtoPool/
 │   ├── test_setup_mysql.py   # Python unit tests for setup helper
 │   ├── future-schema.sql     # Future Phases 4-6 blueprint
 │   └── migrations/
-│       └── V003__equipment_marketplace.sql  # Additive Phase 3 tables & 12 categories
+│       ├── V003__equipment_marketplace.sql   # Additive Phase 3 tables & 12 categories
+│       └── V004__inventory_management.sql    # Additive Phase 4 inventory, assets, movements & maintenance tables
 ├── docs/
-│   ├── API.md                # REST API reference (Phases 1-3)
-│   ├── ARCHITECTURE.md       # Modular monolith architecture & CS pillars
-│   ├── DATABASE_SCHEMA.md    # ER diagram, MySQL guide & admin bootstrap
+│   ├── API.md                # REST API reference (Phases 1-4)
+│   ├── ARCHITECTURE.md       # Modular monolith architecture & locking hierarchy
+│   ├── CONCURRENCY_AND_DSA.md# Phase 4C multithreading, InnoDB locking & Big-O guide
+│   ├── DATABASE_SCHEMA.md    # ER diagram, 10-table MySQL guide & admin bootstrap
+│   ├── INVENTORY_UI_AND_ACADEMIC_GUIDE.md # Phase 4E SaaS UI, XSS/CSV safety & viva notes
+│   ├── MAINTENANCE.md        # Phase 4D repair lifecycle, INR cost & anti-bypass rules
 │   ├── REQUIREMENTS.md       # Functional & non-functional requirements
-│   ├── ROADMAP.md            # 6-phase delivery plan
+│   ├── ROADMAP.md            # Delivery plan (Phases 1-4 done, 5+ upcoming)
 │   └── VIVA_GUIDE.md         # Academic concepts & viva Q&A
 ├── frontend/
 │   ├── index.html            # Customer-facing robotics marketplace homepage
 │   ├── marketplace.html      # Search, multi-filter, sort & pagination catalog
 │   ├── equipment.html        # Listing details, specs, wishlist & upcoming booking note
-│   ├── my-equipment.html     # Verified owner & club inventory management
+│   ├── my-equipment.html     # Verified owner & club equipment CRUD
+│   ├── inventory.html        # SaaS inventory dashboard (overview, stock, assets, timeline, CSV exports)
+│   ├── maintenance.html      # Maintenance center (requests, repair lifecycle, INR spend & CSV export)
 │   ├── wishlist.html         # Authenticated personal saved equipment list
 │   ├── login.html            # Sign in
 │   ├── register.html         # Role-based registration (Student / Owner / Club)
@@ -56,25 +63,26 @@ ProtoPool/
 │   ├── verification.html     # Owner & club verification workflow
 │   ├── diagnostics.html      # Admin-only backend health console
 │   ├── assets/               # Robotics hero, fallback & 9 illustrative sample WebPs
-│   ├── css/                  # styles.css, workspace.css, catalog.css, owner-equipment.css
-│   └── js/                   # ES modules: api.js, auth.js, main.js, catalog.js, etc.
+│   ├── css/                  # styles.css, workspace.css, catalog.css, owner-equipment.css, inventory-workspace.css
+│   └── js/                   # ES modules: api.js, auth.js, main.js, catalog.js, owner-shell.js, inventory.js, maintenance.js, csv-export.js
 └── backend/
     ├── mvnw                  # Maven Wrapper (auto-selects Java 25 on macOS)
     ├── mvnw.cmd
     ├── pom.xml
     └── src/
         ├── main/java/com/protopool/
-        │   ├── common/       # ApiResponse<T>, exceptions & GlobalExceptionHandler
+        │   ├── common/       # ApiResponse<T>, exceptions & GlobalExceptionHandler (400/401/403/404/409/429)
         │   ├── config/       # SecurityConfig (JWT cookies + CSRF + RBAC) & WebConfig
         │   ├── health/       # Public /health & admin-only /admin/diagnostics
-        │   ├── auth/         # Registration, login, throttling, JWT & admin bootstrap
+        │   ├── auth/         # Registration, login, throttling, JWT & AdminBootstrapRunner
         │   ├── user/         # Profiles, verification requests & admin approval queue
-        │   └── equipment/    # Categories, marketplace search, owner CRUD, images, wishlist, DemoEquipmentSeeder
+        │   ├── equipment/    # Categories, marketplace browse, owner CRUD, LocalListingImages, DemoEquipmentSeeder, DemoWorkspaceSeeder
+        │   └── inventory/    # Authoritative inventory, serialized assets, movements, MaintenanceService, CsvExportService
         ├── main/resources/
         │   ├── application.yml
         │   ├── application-dev.yml
         │   └── db/marketplace-categories.sql
-        └── test/             # JUnit 5, Mockito, MockMvc, Playwright browser & MySQL IT
+        └── test/             # JUnit 5, Mockito, MockMvc, Multithreaded Concurrency IT, Playwright & MySQL IT
 ```
 
 ---
@@ -109,18 +117,24 @@ cd backend
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
 ```
 
-### 3. Optional Demonstration Equipment Seeding (Disabled by Default)
+### 3. Optional Demonstration Seeding (Disabled by Default)
 
-To populate 9 clearly labelled demonstration listings (`sample = true`, `"Development sample · Illustrative image"`) under a dedicated `demo-robotics-club@protopool.local` custodian without affecting real user accounts:
+Both demo seeders are disabled in normal runs and never embed passwords in source code:
+
+1. **Marketplace Demo Catalog (`protopool.seed.demo-equipment=true`):** populates 9 clearly labelled listings (`sample = true`) under `demo-robotics-club@protopool.local`.
+2. **Full Phase 4 Showcase (`protopool.seed.demo-workspace=true`):** populates isolated demo student (`demo-student@protopool.local`) and verified owner (`demo-owner@protopool.local`), sample listings, serialized assets, low-stock alerts, maintenance tickets (`OPEN`, `IN_PROGRESS`, `COMPLETED`), and movement history (using `PROTOPOOL_DEMO_PASSWORD` if supplied privately in your shell, or random ephemeral passwords otherwise).
 
 ```bash
 cd backend
-./mvnw spring-boot:run -Dspring-boot.run.profiles=dev -Dspring-boot.run.arguments="--protopool.seed.demo-equipment=true"
+# Isolated showcase in in-memory H2 dev mode (pass temporary demo password via env only if interactive demo login is needed)
+PROTOPOOL_DEMO_PASSWORD='<your-local-demo-pass>' ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev \
+  -Dspring-boot.run.arguments="--protopool.seed.demo-equipment=true --protopool.seed.demo-workspace=true"
 ```
 
-### 4. MySQL Mode & Persistence Test
+### 4. Platform Admin Bootstrap & MySQL Persistence
 
-For MySQL provisioning, `.env` creation, Phase 3 migration (`V003__equipment_marketplace.sql`), one-time `PLATFORM_ADMIN` bootstrap, and `-Pmysql-smoke` verification, see [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md).
+`AdminBootstrapRunner` runs once on startup ONLY when `PROTOPOOL_ADMIN_EMAIL` and `PROTOPOOL_ADMIN_PASSWORD` (>= 8 chars) are provided in your private process environment; otherwise bootstrap is safely skipped. No manual SQL user insert is required once those env vars are set on first boot.
+For MySQL provisioning, `.env` creation, Phase 3 & Phase 4 migrations (`V003`, `V004`), and `-Pmysql-smoke` verification, see [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md).
 
 ---
 
@@ -129,7 +143,9 @@ For MySQL provisioning, `.env` creation, Phase 3 migration (`V003__equipment_mar
 - **Marketplace Homepage:** `/`
 - **Catalog & Filters:** `/marketplace.html`
 - **Equipment Details:** `/equipment.html?id=<id>`
-- **Owner Inventory:** `/my-equipment.html` (verified `OWNER` / `CLUB_ADMIN` only)
+- **Owner Listings CRUD:** `/my-equipment.html` (verified `OWNER` / `CLUB_ADMIN` only)
+- **Inventory SaaS Workspace:** `/inventory.html#overview` (`#stock`, `#assets`, `#movements`, `#reports` — verified `OWNER` / `CLUB_ADMIN` only)
+- **Maintenance Center:** `/maintenance.html` (verified `OWNER` / `CLUB_ADMIN` only)
 - **Wishlist:** `/wishlist.html` (authenticated)
 - **Workspace & Auth:** `/login.html`, `/register.html`, `/dashboard.html`, `/profile.html`, `/verification.html`
 - **Admin Diagnostics:** `/diagnostics.html` (`PLATFORM_ADMIN` only)
@@ -141,7 +157,10 @@ For MySQL provisioning, `.env` creation, Phase 3 migration (`V003__equipment_mar
 
 - [REST API Reference](docs/API.md)
 - [Architecture](docs/ARCHITECTURE.md)
+- [Concurrency & DSA Analysis](docs/CONCURRENCY_AND_DSA.md)
 - [Database Schema & MySQL Guide](docs/DATABASE_SCHEMA.md)
+- [Inventory UI & Academic Concepts](docs/INVENTORY_UI_AND_ACADEMIC_GUIDE.md)
+- [Maintenance Management Guide](docs/MAINTENANCE.md)
 - [Requirements](docs/REQUIREMENTS.md)
 - [Development Roadmap](docs/ROADMAP.md)
 - [Academic Viva Guide (Hinglish + English)](docs/VIVA_GUIDE.md)

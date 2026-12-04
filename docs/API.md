@@ -1,6 +1,6 @@
-# ProtoPool — REST API Reference (Phases 1–3)
+# ProtoPool — REST API Reference (Phases 1–4)
 
-All endpoints return a consistent `ApiResponse<T>` JSON envelope (`{ "success": boolean, "message": string, "data": T, "timestamp": ISO-8601 }`), except binary image downloads (`/api/v1/equipment/{id}/image`) and `/actuator/health`.
+All endpoints return a consistent `ApiResponse<T>` JSON envelope (`{ "success": boolean, "message": string, "data": T, "timestamp": ISO-8601 }`), except binary image downloads (`/api/v1/equipment/{id}/image`), UTF-8 CSV attachment downloads (`text/csv`), and `/actuator/health`. Optimistic version mismatches, pessimistic lock contention, and unique-constraint races return **HTTP `409 Conflict`**.
 
 ## 1. Health & Diagnostics
 
@@ -55,3 +55,45 @@ All endpoints return a consistent `ApiResponse<T>` JSON envelope (`{ "success": 
 | `GET` | `/api/v1/wishlist` | Authenticated | Returns saved public active listings for current user |
 | `PUT` | `/api/v1/wishlist/{id}` | Authenticated | Saves active public listing idempotently to current user's wishlist |
 | `DELETE` | `/api/v1/wishlist/{id}` | Authenticated | Removes listing from current user's wishlist |
+
+## 6. Inventory Management & CSV Exports (Phase 4)
+
+All endpoints require an authenticated, `ACTIVE`, admin-`VERIFIED` `OWNER` or `CLUB_ADMIN`.
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/v1/owner/inventory/summary` | Owner-wide stock totals & `LinkedHashMap` category breakdown |
+| `GET` | `/api/v1/owner/inventory` | List owner equipment stock (`?q=&lowStockOnly=false`) |
+| `GET` | `/api/v1/owner/inventory/low-stock` | List listings with `availableQuantity <= lowStockThreshold` |
+| `GET` | `/api/v1/owner/inventory/{equipmentId}` | Stock detail, registered assets, and total movement count |
+| `POST` | `/api/v1/owner/inventory/{equipmentId}/stock` | Add stock (`BULK`/`HYBRID`) with `@Version` check & audit movement |
+| `POST` | `/api/v1/owner/inventory/{equipmentId}/adjust` | Status transition (`AVAILABLE`/`DAMAGED`/`MAINTENANCE`/`RETIRED`); blocks bypassing active maintenance tickets |
+| `PATCH` | `/api/v1/owner/inventory/{equipmentId}/threshold` | Update low-stock alert threshold |
+| `POST` | `/api/v1/owner/inventory/{equipmentId}/assets` | Register serialized asset (existing unit vs `+1` new acquisition) |
+| `GET` | `/api/v1/owner/inventory/{equipmentId}/assets` | Search/filter assets (`?status=&q=`) |
+| `GET` | `/api/v1/owner/inventory/{equipmentId}/assets/{assetId}` | Retrieve serialized asset details |
+| `PUT` | `/api/v1/owner/inventory/{equipmentId}/assets/{assetId}` | Update serial/condition/notes with `@Version` check (`409` if stale) |
+| `GET` | `/api/v1/owner/inventory/movements` | Owner-wide paginated audit ledger (`?page=0&size=20`) |
+| `GET` | `/api/v1/owner/inventory/{equipmentId}/movements` | Equipment-specific paginated audit ledger |
+| `GET` | `/api/v1/owner/inventory/export` | Stream UTF-8 formula-safe inventory CSV (`?q=&lowStockOnly=`) |
+| `GET` | `/api/v1/owner/inventory/low-stock/export` | Stream UTF-8 low-stock CSV |
+| `GET` | `/api/v1/owner/inventory/assets/export` | Stream filtered assets CSV (`?equipmentId=&status=&q=`) |
+| `GET` | `/api/v1/owner/inventory/{equipmentId}/assets/export` | Stream single-equipment assets CSV (`?status=&q=`) |
+| `GET` | `/api/v1/owner/inventory/movements/export` | Stream complete owner movement ledger CSV (`?equipmentId=`) |
+| `GET` | `/api/v1/owner/inventory/{equipmentId}/movements/export` | Stream complete single-equipment movement ledger CSV |
+
+## 7. Maintenance Lifecycle & Exports (Phase 4D–4F)
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/api/v1/owner/maintenance` | Open maintenance ticket (`OPEN`) & atomically isolate stock in `MAINTENANCE` (`201`) |
+| `GET` | `/api/v1/owner/maintenance` | Search & filter paginated tickets (`?status=&equipmentId=&q=&page=0&size=20`) |
+| `GET` | `/api/v1/owner/maintenance/summary` | Owner-wide status counts, active units, and INR spend breakdown |
+| `GET` | `/api/v1/owner/maintenance/equipment/{equipmentId}` | Per-equipment maintenance history (paginated) |
+| `GET` | `/api/v1/owner/maintenance/{id}` | Retrieve maintenance ticket details |
+| `POST` | `/api/v1/owner/maintenance/{id}/start` | Transition `OPEN -> IN_PROGRESS`, record `startedAt` & optional INR estimate |
+| `PATCH` | `/api/v1/owner/maintenance/{id}/progress` | Update progress notes, INR cost, or asset condition (`OPEN`/`IN_PROGRESS`) |
+| `POST` | `/api/v1/owner/maintenance/{id}/complete` | Complete repair (`COMPLETED`), restore stock to `AVAILABLE`, record actual INR spend |
+| `POST` | `/api/v1/owner/maintenance/{id}/retire` | Retire unrepairable unit (`RETIRED`), move stock to `RETIRED` |
+| `POST` | `/api/v1/owner/maintenance/{id}/cancel` | Cancel eligible `OPEN` request (`CANCELLED`) & restore exact `sourceStatus` |
+| `GET` | `/api/v1/owner/maintenance/export` | Stream filtered maintenance records CSV (`?status=&equipmentId=&q=`) |

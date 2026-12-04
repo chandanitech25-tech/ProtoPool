@@ -267,9 +267,11 @@ public final class InventoryDtos {
             int quantity,
             InventoryStatus sourceStatus,
             MaintenanceStatus status,
+            Condition equipmentCondition,
             String issueDescription,
             String resolutionNotes,
             BigDecimal maintenanceCost,
+            String currency,
             String reportedByName,
             String completedByName,
             long version,
@@ -278,6 +280,9 @@ public final class InventoryDtos {
             Instant completedAt
     ) {
         public static MaintenanceView from(MaintenanceRecord record) {
+            Condition cond = record.getAsset() != null
+                    ? record.getAsset().getCondition()
+                    : record.getEquipment().getCondition();
             return new MaintenanceView(
                     record.getId(),
                     record.getEquipment().getId(),
@@ -287,9 +292,11 @@ public final class InventoryDtos {
                     record.getQuantity(),
                     record.getSourceStatus(),
                     record.getStatus(),
+                    cond,
                     record.getIssueDescription(),
                     record.getResolutionNotes(),
                     record.getMaintenanceCost(),
+                    "INR",
                     record.getReportedBy().getFullName(),
                     record.getCompletedBy() != null ? record.getCompletedBy().getFullName() : null,
                     record.getVersion(),

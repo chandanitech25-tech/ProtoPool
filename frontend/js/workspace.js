@@ -164,13 +164,28 @@ async function dashboard(data) {
         return;
     }
     if (isApplicant(profile.role) && data.privilegedFeaturesEnabled) {
+        for (const navItem of document.querySelectorAll(".custodian-nav")) {
+            navItem.hidden = false;
+        }
         $("#owner-inventory").hidden = false;
         try {
-            const listings = await api("/api/v1/owner/equipment");
+            const [listings, invSummary, maintSummary] = await Promise.all([
+                api("/api/v1/owner/equipment"),
+                api("/api/v1/owner/inventory/summary"),
+                api("/api/v1/owner/maintenance/summary")
+            ]);
             const active = listings.filter(item => item.status === "ACTIVE").length;
             const quantity = listings.reduce((sum, item) => sum + item.quantity, 0);
             $("#inventory-summary").textContent = active + " active · " + (listings.length - active)
-                + " inactive · " + quantity + " total units";
+                + " inactive · " + quantity + " total units · "
+                + invSummary.lowStockListingsCount + " low stock";
+            const brief = $("#maintenance-brief");
+            if (brief) {
+                const openTotal = maintSummary.openCount + maintSummary.inProgressCount;
+                const spend = new Intl.NumberFormat("en-IN", {style: "currency", currency: "INR"})
+                    .format(maintSummary.totalMaintenanceCost || 0);
+                brief.textContent = openTotal + " active maintenance · " + spend + " total spend";
+            }
         } catch (error) {
             $("#inventory-summary").textContent = error.message;
         }

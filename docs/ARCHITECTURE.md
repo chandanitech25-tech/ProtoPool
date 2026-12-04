@@ -6,8 +6,8 @@ ProtoPool adopts a **Modular Monolith** built on Spring Boot 3.5 (Java 25 LTS) p
 
 Why a Modular Monolith?
 - **Startup velocity:** Single deployable JAR, zero distributed-systems tax in early validation.
-- **Clean boundaries:** Strict domain package isolation (`auth`, `user`, `equipment`, and upcoming `booking`, `planner`, `analytics`) so high-traffic domains can evolve cleanly.
-- **Strong CS fundamentals:** Demonstrates layered OOP, Spring Security filter chains, optimistic & pessimistic concurrency control, normalized SQL relations, and clean REST contracts.
+- **Clean boundaries:** Strict domain package isolation (`auth`, `user`, `equipment`, `inventory`, and upcoming `booking`, `planner`, `analytics`) so high-traffic domains can evolve cleanly.
+- **Strong CS fundamentals:** Demonstrates layered OOP, Spring Security filter chains, canonical lock ordering, optimistic & pessimistic concurrency control, normalized SQL relations, streaming CSV exports, and clean REST contracts.
 
 ```mermaid
 flowchart TB
@@ -20,8 +20,9 @@ flowchart TB
         Health["health (Public /health & Admin /admin/diagnostics)"]
         Auth["auth (Register/Login, BCrypt, JWT, LoginAttemptService, AdminBootstrapRunner)"]
         User["user (Profiles, VerificationRequests, Admin Vetting)"]
-        Equipment["equipment (Categories, JPA Specifications Browse, Owner CRUD, LocalListingImages, Wishlist, Opt-in DemoEquipmentSeeder)"]
-        Future["Phases 4-6: booking (Concurrency/QR) · planner (DSA/COA) · analytics"]
+        Equipment["equipment (Categories, JPA Specifications Browse, Owner CRUD, LocalListingImages, Wishlist, Opt-in Seeders)"]
+        Inventory["inventory (EquipmentInventory, Serialized Assets, Movements Ledger, MaintenanceService, CsvExportService)"]
+        Future["Phases 5-7: booking (Rentals/QR) · planner (DSA/COA) · analytics"]
     end
 
     DB[("MySQL 8+ (InnoDB, utf8mb4)")]
@@ -32,7 +33,7 @@ flowchart TB
     Equipment -->|Validated Re-encoded JPEGs| Images
 ```
 
-## 2. Implemented Security & Concurrency Controls (Phases 1–3)
+## 2. Implemented Security & Concurrency Controls (Phases 1–4)
 
 1. **Authentication & Session Transport:**
    - Passwords hashed with `BCryptPasswordEncoder`.
@@ -41,16 +42,19 @@ flowchart TB
    - `LoginAttemptService` throttles repeated failed login attempts (`429 Too Many Requests`).
    - Public registration strictly blocks `PLATFORM_ADMIN` (`403 Forbidden`).
 
-2. **Owner Authorization & Cross-Owner Isolation:**
-   - `/api/v1/owner/**` is guarded at three layers: Spring Security route matcher (`hasAnyRole('OWNER','CLUB_ADMIN')`), `@PreAuthorize` method security, and `EquipmentService.publisher(...)` checking `AccountStatus.ACTIVE` + `VerificationStatus.VERIFIED`.
-   - `Listings.forOwnerUpdate(id, ownerId)` uses `LockModeType.PESSIMISTIC_WRITE` scoped by `owner.id` alongside `@Version` optimistic locking (`409 Conflict` on stale edits, `404 Not Found` if another owner probes an ID).
+2. **Owner Authorization, Canonical Locking & Data Consistency:**
+   - `/api/v1/owner/**` is guarded at three layers: Spring Security route matcher (`hasAnyRole('OWNER','CLUB_ADMIN')`), `@PreAuthorize` method security, and `UserService.requirePrivilegedVerifiedUser` (`AccountStatus.ACTIVE` + `VerificationStatus.VERIFIED`).
+   - All mutations on an `equipmentId` acquire `LockModeType.PESSIMISTIC_WRITE` (`SELECT ... FOR UPDATE`) in one strict canonical hierarchy to eliminate AB-BA deadlocks:
+     `EquipmentListing -> EquipmentInventory -> EquipmentAsset -> MaintenanceRecord`
+   - Optimistic `@Version` checks + `GlobalExceptionHandler` mappings convert stale edits, lock timeouts, and unique-constraint races into clean **HTTP `409 Conflict`** responses without leaking stack traces or SQL.
+   - `CsvExportService` enforces owner isolation, bounded UTF-8 `StreamingResponseBody` output, and spreadsheet formula-injection neutralization.
 
 3. **Safe Image Upload Pipeline:**
    - `LocalListingImages` inspects actual image decoders via `ImageIO` (accepts JPEG/PNG up to 4 MiB and 12 MP), redraws onto a fresh RGB buffer (stripping metadata/payloads), saves as UUID `.jpg`, and uses Spring `TransactionSynchronization` to delete orphaned files on commit or rollback.
 
-## 3. Upcoming Technical Pillars (Phases 4–6)
+## 3. Upcoming Technical Pillars (Phases 5–7)
 
-- **OS Concurrency & Booking Integrity (Phase 4):** Interval overlap queries + `PESSIMISTIC_WRITE` row locks + QR issue/return verification.
-- **COA Hardware Compatibility Engine (Phase 5):** Logic voltage, current budget, and bus interface matching (I2C/SPI/UART/PWM).
-- **DSA Smart Project Builder & Budget Optimizer (Phase 5):** Knapsack/constraint optimization and compatible component recommendations.
-- **Python Demand Forecasting (Phase 6):** Offline time-series forecasting in `analytics/` once sufficient rental history exists.
+- **Rental Booking Engine & QR Tracking (Phase 5):** Date-interval overlap checks, `RESERVED`/`ISSUED` ledger transitions, FIFO waitlist, and QR check-in/out condition inspection.
+- **COA Hardware Compatibility Engine (Phase 6):** Logic voltage, current budget, and bus interface matching (I2C/SPI/UART/PWM).
+- **DSA Smart Project Builder & Budget Optimizer (Phase 6):** Knapsack/constraint optimization and compatible component recommendations.
+- **Python Demand Forecasting (Phase 7):** Offline time-series forecasting in `analytics/` once sufficient rental history exists.

@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0F172A">
+    <title>Maintenance center · ProtoPool</title>
+    <link rel="icon" href="/favicon.svg">
+    <link rel="stylesheet" href="/css/workspace.css">
+    <link rel="stylesheet" href="/css/inventory-workspace.css">
+</head>
+<body data-workspace="maintenance-saas">
+<a class="skip" href="#main">Skip to maintenance content</a>
+<header class="topbar">
+    <div class="wide nav-row">
+        <a class="brand" href="/" aria-label="ProtoPool home"><img src="/favicon.svg" width="40" height="40" alt="">ProtoPool</a>
+        <nav aria-label="Primary">
+            <a href="/dashboard.html">Overview</a>
+            <a href="/my-equipment.html" class="custodian-nav" hidden>My equipment</a>
+            <a href="/inventory.html#overview" class="custodian-nav" hidden>Inventory</a>
+            <a href="/maintenance.html" class="custodian-nav" aria-current="page" hidden>Maintenance</a>
+            <a href="/marketplace.html">Browse equipment</a>
+            <a href="/profile.html">Profile</a>
+            <button type="button" class="quiet" id="logout" hidden>Sign out</button>
+        </nav>
+    </div>
+</header>
+
+<main id="main" class="wide">
+    <p id="notice" class="notice" role="status" aria-live="polite"></p>
+    <div id="loading" class="stack" style="margin-top:1.5rem;" role="status" aria-label="Loading maintenance workspace">
+        <div class="skeleton"></div>
+        <div class="skeleton"></div>
+    </div>
+    <button id="retry" type="button" class="secondary" hidden>Retry loading</button>
+
+    <section id="restricted" class="panel" style="margin-top:2rem;" hidden>
+        <p class="kicker">Access restricted</p>
+        <h2>Verified custodian access required</h2>
+        <p>Only active, platform-verified equipment owners and club administrators can manage maintenance tickets.</p>
+        <div class="actions" style="margin-top:1rem;">
+            <a class="primary button-link" id="restricted-verify" href="/verification.html" hidden>Manage verification</a>
+            <a class="secondary button-link" href="/dashboard.html">Back to dashboard</a>
+            <a class="secondary button-link" href="/marketplace.html">Browse equipment</a>
+        </div>
+    </section>
+
+    <div id="workspace-shell" class="saas-shell" hidden>
+        <aside>
+            <button id="mobile-menu-toggle" type="button" class="secondary mobile-menu-btn" aria-expanded="false" aria-controls="saas-sidebar">
+                Workspace menu
+            </button>
+            <div id="saas-sidebar" class="saas-sidebar"></div>
+        </aside>
+
+        <div class="saas-main">
+            <section class="page-hero">
+                <div>
+                    <p class="kicker">Repair lifecycle &amp; cost ledger</p>
+                    <h1>Maintenance Center</h1>
+                    <p class="subtitle">Track damage reports, active bench repairs, actual INR spend, retirement decisions, and automatic stock restoration.</p>
+                </div>
+                <div class="hero-actions">
+                    <a class="secondary button-link" href="/inventory.html#overview">Inventory dashboard</a>
+                    <button type="button" class="primary" id="open-create-maint">Create maintenance request</button>
+                </div>
+            </section>
+
+            <div id="conflict-banner" class="conflict-banner" role="alert" hidden></div>
+
+            <div id="maint-kpis" class="kpi-grid" aria-live="polite"></div>
+
+            <section class="panel">
+                <div class="section-head">
+                    <div>
+                        <p class="kicker">Ticket queue</p>
+                        <h2>Maintenance Requests</h2>
+                    </div>
+                    <button type="button" class="secondary btn-sm" id="export-maint-btn">Export Maintenance CSV</button>
+                </div>
+
+                <div class="toolbar">
+                    <label class="field">Search issue, asset, or notes
+                        <input id="maint-search" type="search" placeholder="Filter by keyword or asset code…">
+                    </label>
+                    <label class="field">Status
+                        <select id="maint-status">
+                            <option value="">All statuses</option>
+                            <option value="OPEN">Open</option>
+                            <option value="IN_PROGRESS">In progress</option>
+                            <option value="COMPLETED">Completed</option>
+                            <option value="RETIRED">Retired</option>
+                            <option value="CANCELLED">Cancelled</option>
+                        </select>
+                    </label>
+                    <label class="field">Equipment
+                        <select id="maint-equipment"></select>
+                    </label>
+                    <button type="button" class="secondary" id="refresh-maint-btn">Refresh</button>
+                </div>
+
+                <div id="maint-list" class="card-grid"></div>
+                <div id="maint-pagination" class="pagination"></div>
+            </section>
+
+            <section class="panel">
+                <div class="section-head">
+                    <h2>Cost breakdown by equipment</h2>
+                    <span class="badge badge-slate">Currency: INR</span>
+                </div>
+                <div id="maint-equipment-breakdown" class="table-wrap"></div>
+            </section>
+        </div>
+    </div>
+</main>
+
+<!-- Modal: Create Maintenance Request -->
+<dialog id="modal-create-maint" class="modal" aria-labelledby="create-maint-title">
+    <div class="modal-head">
+        <h2 id="create-maint-title">Report Damage / Create Maintenance</h2>
+        <button type="button" class="quiet btn-sm" data-close-modal aria-label="Close dialog">Close</button>
+    </div>
+    <div class="modal-body">
+        <form id="form-create-maint">
+            <label class="field">Equipment
+                <select name="equipmentId" required></select>
+            </label>
+            <label class="field">Source inventory bucket
+                <select name="sourceStatus" required>
+                    <option value="AVAILABLE">AVAILABLE</option>
+                    <option value="DAMAGED">DAMAGED</option>
+                </select>
+            </label>
+            <label class="field">Unit selection (serialized asset or bulk)
+                <select name="assetId">
+                    <option value="">Bulk / unserialized quantity</option>
+                </select>
+            </label>
+            <small id="create-maint-stock-hint"></small>
+            <label class="field">Quantity
+                <input type="number" name="quantity" min="1" step="1" value="1" required>
+            </label>
+            <label class="field">Issue description (required)
+                <textarea name="issueDescription" rows="3" minlength="5" maxlength="1000" required placeholder="Describe the fault, damage, or calibration issue…"></textarea>
+            </label>
+            <label class="field">Equipment condition
+                <select name="condition">
+                    <option value="FAIR">Fair</option>
+                    <option value="GOOD" selected>Good</option>
+                    <option value="NEW">New</option>
+                </select>
+            </label>
+            <label class="field">Estimated repair cost (₹ INR, optional)
+                <input type="number" name="estimatedCost" min="0" step="0.01" placeholder="0.00">
+            </label>
+            <label class="field">Initial maintenance notes (optional)
+                <textarea name="notes" rows="2" maxlength="1000"></textarea>
+            </label>
+            <div class="actions">
+                <button type="submit" class="primary">Submit maintenance request</button>
+            </div>
+        </form>
+    </div>
+</dialog>
+
+<!-- Modal: Start Maintenance -->
+<dialog id="modal-maint-start" class="modal" aria-labelledby="maint-start-title">
+    <div class="modal-head">
+        <h2 id="maint-start-title">Start Maintenance Work</h2>
+        <button type="button" class="quiet btn-sm" data-close-modal aria-label="Close dialog">Close</button>
+    </div>
+    <div class="modal-body">
+        <form id="form-maint-start">
+            <p id="maint-start-context" class="intro" style="margin:0;"></p>
+            <label class="field">Updated estimated cost (₹ INR, optional)
+                <input type="number" name="estimatedCost" min="0" step="0.01">
+            </label>
+            <label class="field">Start notes (optional)
+                <textarea name="notes" rows="3" maxlength="1000" placeholder="Bench diagnostics started…"></textarea>
+            </label>
+            <div class="actions">
+                <button type="submit" class="primary">Move to In Progress</button>
+            </div>
+        </form>
+    </div>
+</dialog>
+
+<!-- Modal: Update Progress -->
+<dialog id="modal-maint-progress" class="modal" aria-labelledby="maint-progress-title">
+    <div class="modal-head">
+        <h2 id="maint-progress-title">Update Repair Progress</h2>
+        <button type="button" class="quiet btn-sm" data-close-modal aria-label="Close dialog">Close</button>
+    </div>
+    <div class="modal-body">
+        <form id="form-maint-progress">
+            <p id="maint-progress-context" class="intro" style="margin:0;"></p>
+            <label class="field">Progress / repair notes
+                <textarea name="notes" rows="3" maxlength="1000" placeholder="Parts ordered, bench test notes…"></textarea>
+            </label>
+            <label class="field">Interim / updated cost (₹ INR, optional)
+                <input type="number" name="maintenanceCost" min="0" step="0.01">
+            </label>
+            <label class="field">Observed condition (optional)
+                <select name="condition">
+                    <option value="">Keep current</option>
+                    <option value="NEW">New</option>
+                    <option value="GOOD">Good</option>
+                    <option value="FAIR">Fair</option>
+                </select>
+            </label>
+            <div class="actions">
+                <button type="submit" class="primary">Save progress update</button>
+            </div>
+        </form>
+    </div>
+</dialog>
+
+<!-- Modal: Complete Repair -->
+<dialog id="modal-maint-complete" class="modal" aria-labelledby="maint-complete-title">
+    <div class="modal-head">
+        <h2 id="maint-complete-title">Complete Repair &amp; Restore Stock</h2>
+        <button type="button" class="quiet btn-sm" data-close-modal aria-label="Close dialog">Close</button>
+    </div>
+    <div class="modal-body">
+        <form id="form-maint-complete">
+            <p id="maint-complete-context" class="intro" style="margin:0;"></p>
+            <label class="field">Actual repair cost (₹ INR, optional)
+                <input type="number" name="maintenanceCost" min="0" step="0.01" placeholder="0.00">
+            </label>
+            <label class="field">Resolution notes
+                <textarea name="resolutionNotes" rows="3" maxlength="1000" placeholder="Describe completed fix and functional verification…"></textarea>
+            </label>
+            <label class="field">Post-repair condition (optional)
+                <select name="condition">
+                    <option value="">Keep current</option>
+                    <option value="NEW">New</option>
+                    <option value="GOOD">Good</option>
+                    <option value="FAIR">Fair</option>
+                </select>
+            </label>
+            <div class="actions">
+                <button type="submit" class="primary">Complete &amp; return to Available</button>
+            </div>
+        </form>
+    </div>
+</dialog>
+
+<!-- Modal: Retire Equipment -->
+<dialog id="modal-maint-retire" class="modal" aria-labelledby="maint-retire-title">
+    <div class="modal-head">
+        <h2 id="maint-retire-title">Retire Beyond-Repair Equipment</h2>
+        <button type="button" class="quiet btn-sm" data-close-modal aria-label="Close dialog">Close</button>
+    </div>
+    <div class="modal-body">
+        <form id="form-maint-retire">
+            <p id="maint-retire-context" class="intro" style="margin:0;"></p>
+            <label class="field">Final diagnostic / disposal cost (₹ INR, optional)
+                <input type="number" name="maintenanceCost" min="0" step="0.01" placeholder="0.00">
+            </label>
+            <label class="field">Retirement justification
+                <textarea name="resolutionNotes" rows="3" maxlength="1000" placeholder="Explain why hardware cannot be economically repaired…"></textarea>
+            </label>
+            <div class="actions">
+                <button type="submit" class="btn-danger">Confirm permanent retirement</button>
+            </div>
+        </form>
+    </div>
+</dialog>
+
+<!-- Modal: Cancel Request -->
+<dialog id="modal-maint-cancel" class="modal" aria-labelledby="maint-cancel-title">
+    <div class="modal-head">
+        <h2 id="maint-cancel-title">Cancel Open Maintenance Request</h2>
+        <button type="button" class="quiet btn-sm" data-close-modal aria-label="Close dialog">Close</button>
+    </div>
+    <div class="modal-body">
+        <form id="form-maint-cancel">
+            <p id="maint-cancel-context" class="intro" style="margin:0;"></p>
+            <label class="field">Cancellation reason
+                <textarea name="reason" rows="3" maxlength="1000" placeholder="Why is this open ticket being cancelled?"></textarea>
+            </label>
+            <div class="actions">
+                <button type="submit" class="primary">Cancel ticket &amp; restore stock</button>
+            </div>
+        </form>
+    </div>
+</dialog>
+
+<script type="module" src="/js/maintenance.js"></script>
+</body>
+</html>

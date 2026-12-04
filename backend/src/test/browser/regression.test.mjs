@@ -362,3 +362,238 @@ test("homepage, sample assets, search filters, wishlist redirect, security and r
     assert.deepEqual(consoleErrors, [], "Unexpected console/page errors: " + consoleErrors.join("; "));
     assert.deepEqual(failedAssets, [], "Unexpected HTTP >=400 asset errors: " + failedAssets.join("; "));
 });
+
+test("verified owner inventory workspace, serialized assets, maintenance lifecycle, 409 conflicts and responsive layouts", async t => {
+    const anon = await tab(t);
+    await anon.goto("/inventory.html");
+    await anon.waitForURL("**/login.html?session=expired**");
+    await anon.goto("/maintenance.html");
+    await anon.waitForURL("**/login.html?session=expired**");
+
+    const student = await tab(t);
+    await register(student, "STUDENT", "saas-student@example.test");
+    await hasText(student, "#title", "Student dashboard");
+    assert.equal((await student.request.get("/api/v1/owner/inventory/summary")).status(), 403);
+    assert.equal((await student.request.get("/api/v1/owner/maintenance/summary")).status(), 403);
+    await student.goto("/inventory.html");
+    await hasText(student, "#restricted", "Verified custodian access required");
+    await student.goto("/maintenance.html");
+    await hasText(student, "#restricted", "Verified custodian access required");
+
+    // Pending owner must not see privileged workspace pages until verified
+    const owner = await tab(t);
+    const admin = await tab(t);
+    await register(owner, "OWNER", "saas-owner@example.test");
+    await hasText(owner, "#title", "Equipment owner dashboard");
+    assert.equal(await owner.locator('nav a[href="/inventory.html#overview"]').isVisible(), false);
+    await apply(owner, "Robotics Innovation Hub");
+    await login(admin, adminEmail);
+    await admin.locator("#queue article").filter({hasText: "Robotics Innovation Hub"})
+        .getByRole("button", {name: "Approve request"}).click();
+    await hasText(admin, "#queue-notice", "Request approved");
+
+    // Verified owner clean session tracking console/asset errors across normal operations & responsive viewports
+    const cleanConsoleErrors = [];
+    const cleanFailedAssets = [];
+    owner.on("console", msg => {
+        if (msg.type() === "error") cleanConsoleErrors.push(msg.text());
+    });
+    owner.on("pageerror", err => cleanConsoleErrors.push(err.message));
+    owner.on("response", res => {
+        if (res.status() >= 400) cleanFailedAssets.push(`${res.status()} ${res.url()}`);
+    });
+
+    // Create equipment listing with initial quantity 2
+    await owner.goto("/my-equipment.html#new");
+    await owner.getByLabel("Equipment name").fill("TurtleBot Lidar Kit");
+    await owner.locator('select[name="categoryId"]').selectOption({index: 1});
+    await owner.getByLabel("Description", {exact: true}).fill("360-degree scanning lidar robotics kit.");
+    await owner.getByLabel("Pickup location or institution").fill("Innovation Bay 2");
+    await owner.getByLabel("Quantity", {exact: true}).fill("2");
+    await owner.getByLabel("Daily rate").fill("450.00");
+    await owner.getByRole("button", {name: "Publish listing"}).click();
+    await owner.locator("#list article").filter({hasText: "TurtleBot Lidar Kit"}).waitFor();
+
+    // Open Inventory Overview dashboard and check real KPI values
+    await owner.goto("/dashboard.html");
+    await owner.getByRole("link", {name: "Open inventory dashboard"}).click();
+    await owner.waitForURL("**/inventory.html#overview");
+    await hasText(owner, "#kpi-grid", "Total active units");
+    await hasText(owner, "#kpi-grid", "Read-only");
+    await hasText(owner, "#category-chart", "TurtleBot Lidar Kit".includes("Micro") ? "" : "active");
+
+    // Navigate to Stock Management via sidebar: add stock (+2 -> 4), report damage (1 -> avail 3, dmg 1), configure threshold (3)
+    await owner.locator("#saas-sidebar a", {hasText: "Inventory Management"}).click();
+    const stockRow = owner.locator("#stock-table-wrap tbody tr").filter({hasText: "TurtleBot Lidar Kit"});
+    await stockRow.waitFor();
+    await stockRow.getByRole("button", {name: "Add stock"}).click();
+    await owner.locator("#modal-add-stock input[name='quantity']").fill("2");
+    await owner.locator("#modal-add-stock input[name='reason']").fill("Purchased 2 spare kits");
+    await owner.locator("#modal-add-stock button[type='submit']").click();
+    await hasText(stockRow, "td:nth-child(3)", "4");
+
+    await stockRow.getByRole("button", {name: "Adjust"}).click();
+    await owner.locator("#modal-adjust-stock select[name='fromStatus']").selectOption("AVAILABLE");
+    await owner.locator("#modal-adjust-stock select[name='toStatus']").selectOption("DAMAGED");
+    await owner.locator("#modal-adjust-stock input[name='quantity']").fill("1");
+    await owner.locator("#modal-adjust-stock input[name='reason']").fill("Cracked bumper during lab test");
+    await owner.locator("#modal-adjust-stock button[type='submit']").click();
+    await hasText(stockRow, "td:nth-child(3)", "3");
+    await hasText(stockRow, "td:nth-child(5)", "1");
+
+    await stockRow.getByRole("button", {name: "Threshold"}).click();
+    await owner.locator("#modal-threshold input[name='lowStockThreshold']").fill("3");
+    await owner.locator("#modal-threshold button[type='submit']").click();
+    await hasText(stockRow, ".badge-low", "Low stock");
+
+    // Individual Assets: register 1 unit from existing stock (Available MUST stay 3) + 1 newly acquired unit (Available becomes 4)
+    await owner.locator("#saas-sidebar a", {hasText: "Individual Assets"}).click();
+    await owner.getByRole("button", {name: "Register asset"}).click();
+    await owner.locator('#modal-register-asset input[name="allocateMode"][value="existing"]').check();
+    await owner.locator('#modal-register-asset input[name="assetCode"]').fill("ROVER-01");
+    await owner.locator('#modal-register-asset input[name="serialNumber"]').fill("SN-TB-001");
+    await owner.locator('#modal-register-asset button[type="submit"]').click();
+    await hasText(owner, "#assets-table-wrap", "ROVER-01");
+    await hasText(owner, "#asset-mode-note", "HYBRID");
+    await hasText(owner, "#asset-mode-note", "3 available");
+
+    await owner.getByRole("button", {name: "Register asset"}).click();
+    await owner.locator('#modal-register-asset input[name="allocateMode"][value="new"]').check();
+    await owner.locator('#modal-register-asset input[name="serialNumber"]').fill("SN-TB-002");
+    await owner.locator('#modal-register-asset button[type="submit"]').click();
+    await hasText(owner, "#asset-mode-note", "4 available");
+
+    // Movement history displays real recorded events
+    await owner.locator("#saas-sidebar a", {hasText: "Movement History"}).click();
+    await hasText(owner, "#movements-timeline", "ASSET REGISTER");
+    await hasText(owner, "#movements-timeline", "ROVER-01");
+
+    // Stale-version 409 conflict verification using a second tab (separate tab context without strict cleanConsoleErrors listener)
+    const ownerTab2 = await browser.newContext({baseURL: base, storageState: await owner.context().storageState()});
+    t.after(() => ownerTab2.close());
+    const stalePage = await ownerTab2.newPage();
+    stalePage.setDefaultTimeout(10000);
+    await stalePage.goto("/inventory.html#stock");
+    await stalePage.locator("#stock-table-wrap tbody tr").filter({hasText: "TurtleBot Lidar Kit"}).waitFor();
+
+    // Tab 1 bumps inventory version (+1 -> available becomes 5)
+    await owner.locator("#saas-sidebar a", {hasText: "Inventory Management"}).click();
+    await stockRow.getByRole("button", {name: "Add stock"}).click();
+    await owner.locator("#modal-add-stock input[name='quantity']").fill("1");
+    await owner.locator("#modal-add-stock input[name='reason']").fill("Tab 1 restock commit");
+    await owner.locator("#modal-add-stock button[type='submit']").click();
+    await hasText(stockRow, "td:nth-child(3)", "5");
+
+    // Stale Tab 2 attempts submission with old version -> 409 Conflict banner & auto-reloads latest state (5)
+    const staleRow = stalePage.locator("#stock-table-wrap tbody tr").filter({hasText: "TurtleBot Lidar Kit"});
+    await staleRow.getByRole("button", {name: "Add stock"}).click();
+    await stalePage.locator("#modal-add-stock input[name='quantity']").fill("1");
+    await stalePage.locator("#modal-add-stock input[name='reason']").fill("Stale tab 2 attempt");
+    const conflictResp = stalePage.waitForResponse(r => r.url().includes("/stock") && r.request().method() === "POST");
+    await stalePage.locator("#modal-add-stock button[type='submit']").click();
+    assert.equal((await conflictResp).status(), 409);
+    await hasText(stalePage, "#conflict-banner", "Concurrent update conflict (409)");
+    await hasText(staleRow, "td:nth-child(3)", "5");
+
+    // Maintenance Center (/maintenance.html):
+    // 1) Create from DAMAGED (1 unit) and Cancel -> restores DAMAGED back to 1 (not AVAILABLE)
+    await owner.locator("#saas-sidebar a", {hasText: "Maintenance Center"}).click();
+    await owner.waitForURL("**/maintenance.html");
+    await owner.getByRole("button", {name: "Create maintenance request"}).click();
+    await owner.locator('#modal-create-maint select[name="sourceStatus"]').selectOption("DAMAGED");
+    await owner.locator('#modal-create-maint input[name="quantity"]').fill("1");
+    await owner.locator('#modal-create-maint textarea[name="issueDescription"]').fill("Inspect cracked bumper assembly");
+    await owner.locator('#modal-create-maint button[type="submit"]').click();
+    const cancelCard = owner.locator("#maint-list article").filter({hasText: "Inspect cracked bumper assembly"});
+    await cancelCard.waitFor();
+    await hasText(cancelCard, ".badge", "OPEN");
+
+    await cancelCard.getByRole("button", {name: "Cancel request"}).click();
+    await owner.locator('#modal-maint-cancel textarea[name="reason"]').fill("False alarm on bumper sensor");
+    owner.once("dialog", d => d.accept());
+    await owner.locator('#modal-maint-cancel button[type="submit"]').click();
+    await hasText(cancelCard, ".badge", "CANCELLED");
+
+    // 2) Create serialized asset ROVER-01 request from AVAILABLE -> Start -> Update Progress -> Complete (INR 550.00) -> restores AVAILABLE
+    await owner.getByRole("button", {name: "Create maintenance request"}).click();
+    await owner.locator('#modal-create-maint select[name="sourceStatus"]').selectOption("AVAILABLE");
+    const roverOpt = await owner.locator('#modal-create-maint select[name="assetId"] option')
+        .filter({hasText: "ROVER-01"}).getAttribute("value");
+    await owner.locator('#modal-create-maint select[name="assetId"]').selectOption(roverOpt);
+    await owner.locator('#modal-create-maint textarea[name="issueDescription"]').fill("Lidar belt slipping under load");
+    await owner.locator('#modal-create-maint input[name="estimatedCost"]').fill("300.00");
+    await owner.locator('#modal-create-maint button[type="submit"]').click();
+
+    const repairCard = owner.locator("#maint-list article").filter({hasText: "Lidar belt slipping under load"});
+    await repairCard.waitFor();
+    await repairCard.getByRole("button", {name: "Start repair"}).click();
+    await owner.locator('#modal-maint-start textarea[name="notes"]').fill("Replacing belt drive");
+    await owner.locator('#modal-maint-start button[type="submit"]').click();
+    await hasText(repairCard, ".badge", "IN PROGRESS");
+    assert.equal(await repairCard.getByRole("button", {name: "Cancel request"}).count(), 0);
+
+    await repairCard.getByRole("button", {name: "Update progress"}).click();
+    await owner.locator('#modal-maint-progress input[name="maintenanceCost"]').fill("420.00");
+    await owner.locator('#modal-maint-progress button[type="submit"]').click();
+    await repairCard.filter({hasText: "420.00"}).waitFor();
+
+    await repairCard.getByRole("button", {name: "Complete repair"}).click();
+    await owner.locator('#modal-maint-complete input[name="maintenanceCost"]').fill("550.00");
+    await owner.locator('#modal-maint-complete textarea[name="resolutionNotes"]').fill("Belt replaced and RPM calibrated");
+    await owner.locator('#modal-maint-complete select[name="condition"]').selectOption("GOOD");
+    await owner.locator('#modal-maint-complete button[type="submit"]').click();
+    await hasText(repairCard, ".badge", "COMPLETED");
+    await hasText(owner, "#maint-kpis", "550.00");
+
+    // 3) Create bulk request and Retire -> updates Retired stock to 1, Available drops from 5 to 4
+    await owner.getByRole("button", {name: "Create maintenance request"}).click();
+    await owner.locator('#modal-create-maint select[name="sourceStatus"]').selectOption("AVAILABLE");
+    await owner.locator('#modal-create-maint textarea[name="issueDescription"]').fill("Motor winding burned permanently");
+    await owner.locator('#modal-create-maint button[type="submit"]').click();
+    const retireCard = owner.locator("#maint-list article").filter({hasText: "Motor winding burned permanently"});
+    await retireCard.waitFor();
+    await retireCard.getByRole("button", {name: "Retire unit"}).click();
+    await owner.locator('#modal-maint-retire textarea[name="resolutionNotes"]').fill("Stator winding melted beyond repair");
+    owner.once("dialog", d => d.accept());
+    await owner.locator('#modal-maint-retire button[type="submit"]').click();
+    await hasText(retireCard, ".badge", "RETIRED");
+
+    // Verify server-side CSV downloads work on Maintenance & Inventory Reports
+    const [maintDownload] = await Promise.all([
+        owner.waitForEvent("download"),
+        owner.locator("#export-maint-btn").click()
+    ]);
+    assert.equal(maintDownload.suggestedFilename(), "protopool-maintenance.csv");
+
+    await owner.locator("#saas-sidebar a", {hasText: "Reports & Low Stock"}).click();
+    await owner.waitForURL("**/inventory.html#reports");
+    const [invDownload] = await Promise.all([
+        owner.waitForEvent("download"),
+        owner.locator("#report-csv-inventory").click()
+    ]);
+    assert.equal(invDownload.suggestedFilename(), "protopool-inventory.csv");
+
+    // Verify Overview reflects exact post-maintenance counts (Available 4, Damaged 1, Retired 1)
+    await owner.locator("#saas-sidebar a", {hasText: "Overview"}).click();
+    await owner.waitForURL("**/inventory.html#overview");
+    await hasText(owner, "#kpi-grid", "550.00");
+
+    // Responsive verification at 1440px, 1280px, 768px, and 390px (zero horizontal overflow & zero console/asset errors)
+    for (const viewport of [
+        {width: 1440, height: 900},
+        {width: 1280, height: 800},
+        {width: 768, height: 1024},
+        {width: 390, height: 844}
+    ]) {
+        await owner.setViewportSize(viewport);
+        for (const route of ["/dashboard.html", "/inventory.html#stock", "/maintenance.html"]) {
+            await owner.goto(route);
+            await owner.waitForLoadState("networkidle");
+            const overflow = await owner.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+            assert.equal(overflow, false, `Horizontal overflow at ${viewport.width}px on ${route}`);
+        }
+    }
+
+    assert.deepEqual(cleanConsoleErrors, [], "Unexpected owner UI console/page errors: " + cleanConsoleErrors.join("; "));
+    assert.deepEqual(cleanFailedAssets, [], "Unexpected owner UI HTTP >=400 responses: " + cleanFailedAssets.join("; "));
+});

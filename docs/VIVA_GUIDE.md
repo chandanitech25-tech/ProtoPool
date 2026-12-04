@@ -1,6 +1,6 @@
 # ProtoPool — Academic & Viva Guide (Hinglish + English)
 
-Yeh guide ProtoPool ke Phases 1–3 (Foundation, Authentication/MySQL, aur Robotics Equipment Marketplace) mein use hue saare core CS aur software engineering concepts ko explain karti hai.
+Yeh guide ProtoPool ke Phases 1–4 (Foundation, Authentication/MySQL, Robotics Marketplace, aur Inventory/Concurrency/Maintenance) mein use hue saare core CS aur software engineering concepts ko explain karti hai. Phase 4 deep dives ke liye dekhein: [CONCURRENCY_AND_DSA.md](CONCURRENCY_AND_DSA.md), [MAINTENANCE.md](MAINTENANCE.md), aur [INVENTORY_UI_AND_ACADEMIC_GUIDE.md](INVENTORY_UI_AND_ACADEMIC_GUIDE.md).
 
 ---
 
@@ -54,3 +54,6 @@ Yeh guide ProtoPool ke Phases 1–3 (Foundation, Authentication/MySQL, aur Robot
 
 **Q7. How does `MysqlPersistenceIT` prove real database persistence?**  
 **A:** Yeh `mysql` profile aur `--spring.jpa.hibernate.ddl-auto=validate` ke saath actual packaged JAR ko start karta hai, real MySQL `protopool` DB mein accounts, verification approval, equipment listing aur wishlist save karta hai, JVM stop karke dobara start karta hai, aur naye process se wahi records wapas verify karta hai.
+
+**Q8. How did Phase 4 prevent race conditions, deadlocks, and CSV injection?**  
+**A:** Inventory aur maintenance mutations canonical parent-to-child row locking (`EquipmentListing -> EquipmentInventory -> EquipmentAsset -> MaintenanceRecord`) ke saath `@Transactional` aur `@Version` use karti hain (`409 Conflict` on stale edits), generic `/adjust` active maintenance units ko bypass nahi kar sakta, aur `CsvExportService` streaming UTF-8 output mein `=`, `+`, `-`, `@`, tab/CR triggers ko `'` se neutralize karta hai.

@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0F172A">
+    <title>Inventory workspace · ProtoPool</title>
+    <link rel="icon" href="/favicon.svg">
+    <link rel="stylesheet" href="/css/workspace.css">
+    <link rel="stylesheet" href="/css/inventory-workspace.css">
+</head>
+<body data-workspace="inventory-saas">
+<a class="skip" href="#main">Skip to workspace content</a>
+<header class="topbar">
+    <div class="wide nav-row">
+        <a class="brand" href="/" aria-label="ProtoPool home"><img src="/favicon.svg" width="40" height="40" alt="">ProtoPool</a>
+        <nav aria-label="Primary">
+            <a href="/dashboard.html">Overview</a>
+            <a href="/my-equipment.html" class="custodian-nav" hidden>My equipment</a>
+            <a href="/inventory.html#overview" class="custodian-nav" aria-current="page" hidden>Inventory</a>
+            <a href="/maintenance.html" class="custodian-nav" hidden>Maintenance</a>
+            <a href="/marketplace.html">Browse equipment</a>
+            <a href="/profile.html">Profile</a>
+            <button type="button" class="quiet" id="logout" hidden>Sign out</button>
+        </nav>
+    </div>
+</header>
+
+<main id="main" class="wide">
+    <p id="notice" class="notice" role="status" aria-live="polite"></p>
+    <div id="loading" class="stack" style="margin-top:1.5rem;" role="status" aria-label="Loading inventory workspace">
+        <div class="skeleton"></div>
+        <div class="skeleton"></div>
+    </div>
+    <button id="retry" type="button" class="secondary" hidden>Retry loading</button>
+
+    <section id="restricted" class="panel" style="margin-top:2rem;" hidden>
+        <p class="kicker">Access restricted</p>
+        <h2>Verified custodian access required</h2>
+        <p>Only active, platform-verified equipment owners and club administrators can open Inventory Management.</p>
+        <div class="actions" style="margin-top:1rem;">
+            <a class="primary button-link" id="restricted-verify" href="/verification.html" hidden>Manage verification</a>
+            <a class="secondary button-link" href="/dashboard.html">Back to dashboard</a>
+            <a class="secondary button-link" href="/marketplace.html">Browse equipment</a>
+        </div>
+    </section>
+
+    <div id="workspace-shell" class="saas-shell" hidden>
+        <aside>
+            <button id="mobile-menu-toggle" type="button" class="secondary mobile-menu-btn" aria-expanded="false" aria-controls="saas-sidebar">
+                Workspace menu
+            </button>
+            <div id="saas-sidebar" class="saas-sidebar"></div>
+        </aside>
+
+        <div class="saas-main">
+            <section class="page-hero">
+                <div>
+                    <p class="kicker">Operations ledger</p>
+                    <h1 id="workspace-heading">Inventory Management</h1>
+                    <p class="subtitle">Authoritative stock buckets, serialized hardware tags, low-stock guardrails, and immutable audit history.</p>
+                </div>
+                <div class="hero-actions">
+                    <a class="secondary button-link" href="/my-equipment.html#new">Add listing</a>
+                    <a class="primary button-link" href="/maintenance.html">Open Maintenance Center</a>
+                </div>
+            </section>
+
+            <div id="conflict-banner" class="conflict-banner" role="alert" hidden></div>
+
+            <!-- Section: Overview -->
+            <section id="sec-overview" class="stack" data-pane="overview">
+                <div id="kpi-grid" class="kpi-grid" aria-live="polite"></div>
+
+                <div class="columns" style="margin-top:0;">
+                    <section class="panel">
+                        <div class="section-head">
+                            <h2>Category-wise distribution</h2>
+                            <span class="badge badge-slate">Active vs fault buckets</span>
+                        </div>
+                        <div id="category-chart" class="chart-list"></div>
+                    </section>
+
+                    <section class="panel">
+                        <div class="section-head">
+                            <h2>Low-stock alerts</h2>
+                            <a href="#reports">View all</a>
+                        </div>
+                        <div id="overview-low-stock"></div>
+                    </section>
+                </div>
+
+                <section class="panel">
+                    <div class="section-head">
+                        <h2>Recent stock movements</h2>
+                        <a href="#movements">Full timeline</a>
+                    </div>
+                    <div id="overview-movements" class="timeline"></div>
+                </section>
+            </section>
+
+            <!-- Section: Stock Management -->
+            <section id="sec-stock" class="panel" data-pane="stock" hidden>
+                <div class="section-head">
+                    <div>
+                        <p class="kicker">Stock ledger</p>
+                        <h2>Equipment Stock Control</h2>
+                    </div>
+                    <button type="button" class="secondary btn-sm" id="export-inventory-btn">Export Inventory CSV</button>
+                </div>
+
+                <div class="toolbar">
+                    <label class="field">Search equipment
+                        <input id="stock-search" type="search" placeholder="Name, category, or location…">
+                    </label>
+                    <label class="check-inline">
+                        <input id="stock-low-only" type="checkbox">
+                        Low-stock only
+                    </label>
+                    <button type="button" class="secondary" id="refresh-stock-btn">Refresh</button>
+                </div>
+
+                <div id="stock-table-wrap" class="table-wrap"></div>
+            </section>
+
+            <!-- Section: Serialized Assets -->
+            <section id="sec-assets" class="panel" data-pane="assets" hidden>
+                <div class="section-head">
+                    <div>
+                        <p class="kicker">Unit serialization</p>
+                        <h2>Individual Assets</h2>
+                    </div>
+                    <div class="actions">
+                        <button type="button" class="secondary btn-sm" id="export-assets-btn">Export Assets CSV</button>
+                        <button type="button" class="primary" id="open-register-asset">Register asset</button>
+                    </div>
+                </div>
+
+                <div class="toolbar">
+                    <label class="field">Equipment listing
+                        <select id="asset-equipment"></select>
+                    </label>
+                    <label class="field">Asset status
+                        <select id="asset-status">
+                            <option value="">All statuses</option>
+                            <option value="AVAILABLE">Available</option>
+                            <option value="DAMAGED">Damaged</option>
+                            <option value="MAINTENANCE">Maintenance</option>
+                            <option value="RESERVED">Reserved (read-only)</option>
+                            <option value="ISSUED">Issued (read-only)</option>
+                            <option value="RETIRED">Retired</option>
+                        </select>
+                    </label>
+                    <label class="field">Search code or serial
+                        <input id="asset-search" type="search" placeholder="PP-… or S/N…">
+                    </label>
+                </div>
+
+                <p id="asset-mode-note" class="intro" style="margin:.4rem 0 1rem;"></p>
+                <div id="assets-table-wrap" class="table-wrap"></div>
+            </section>
+
+            <!-- Section: Movement Timeline -->
+            <section id="sec-movements" class="panel" data-pane="movements" hidden>
+                <div class="section-head">
+                    <div>
+                        <p class="kicker">Immutable audit ledger</p>
+                        <h2>Inventory Movement History</h2>
+                    </div>
+                    <button type="button" class="secondary btn-sm" id="export-movements-btn">Export Movements CSV</button>
+                </div>
+
+                <div class="toolbar">
+                    <label class="field">Filter by equipment
+                        <select id="movement-equipment"></select>
+                    </label>
+                    <button type="button" class="secondary" id="refresh-movements-btn">Refresh timeline</button>
+                </div>
+
+                <div id="movements-timeline" class="timeline"></div>
+                <div id="movements-pagination" class="pagination"></div>
+            </section>
+
+            <!-- Section: Low-Stock & Reports -->
+            <section id="sec-reports" class="stack" data-pane="reports" hidden>
+                <section class="panel">
+                    <div class="section-head">
+                        <div>
+                            <p class="kicker">Threshold monitoring</p>
+                            <h2>Low-Stock Replenishment Queue</h2>
+                        </div>
+                        <button type="button" class="secondary btn-sm" id="export-reports-btn">Download Inventory CSV</button>
+                    </div>
+                    <p class="intro" style="margin-top:0;">Listings with available stock at or below their configured alert threshold. Replenish units or update thresholds below.</p>
+                    <div id="reports-low-stock" class="table-wrap"></div>
+                </section>
+
+                <section class="panel">
+                    <div class="section-head">
+                        <h2>Authorized CSV Exports</h2>
+                        <span class="badge badge-green">Formula-injection sanitized</span>
+                    </div>
+                    <p class="intro" style="margin-top:0;">Exports contain operational inventory and audit columns only (no passwords, emails, tokens, or account credentials).</p>
+                    <div class="actions">
+                        <button type="button" class="primary" id="report-csv-inventory">Export Stock Breakdown (CSV)</button>
+                        <button type="button" class="secondary" id="report-csv-low-stock">Export Low-Stock Queue (CSV)</button>
+                        <button type="button" class="secondary" id="report-csv-assets">Export Serialized Assets (CSV)</button>
+                        <button type="button" class="secondary" id="report-csv-movements">Export Full Movements (CSV)</button>
+                    </div>
+                </section>
+            </section>
+        </div>
+    </div>
+</main>
+
+<!-- Modal: Add Stock -->
+<dialog id="modal-add-stock" class="modal" aria-labelledby="add-stock-title">
+    <div class="modal-head">
+        <h2 id="add-stock-title">Add Stock Units</h2>
+        <button type="button" class="quiet btn-sm" data-close-modal aria-label="Close dialog">Close</button>
+    </div>
+    <div class="modal-body">
+        <form id="form-add-stock">
+            <p id="add-stock-context" class="intro" style="margin:0;"></p>
+            <label class="field">Quantity to add
+                <input type="number" name="quantity" min="1" step="1" value="1" required>
+            </label>
+            <label class="field">Audit reason (required)
+                <input type="text" name="reason" minlength="3" maxlength="400" required placeholder="e.g., Purchased 2 spare microcontroller kits">
+            </label>
+            <div class="actions">
+                <button type="submit" class="primary">Confirm stock addition</button>
+            </div>
+        </form>
+    </div>
+</dialog>
+
+<!-- Modal: Adjust Status -->
+<dialog id="modal-adjust-stock" class="modal" aria-labelledby="adjust-stock-title">
+    <div class="modal-head">
+        <h2 id="adjust-stock-title">Adjust Equipment Status</h2>
+        <button type="button" class="quiet btn-sm" data-close-modal aria-label="Close dialog">Close</button>
+    </div>
+    <div class="modal-body">
+        <form id="form-adjust-stock">
+            <p id="adjust-stock-context" class="intro" style="margin:0;"></p>
+            <label class="field">From status
+                <select name="fromStatus" required>
+                    <option value="AVAILABLE">AVAILABLE</option>
+                    <option value="DAMAGED">DAMAGED</option>
+                    <option value="MAINTENANCE">MAINTENANCE (unlinked units only)</option>
+                </select>
+            </label>
+            <label class="field">To status
+                <select name="toStatus" required>
+                    <option value="DAMAGED">DAMAGED</option>
+                    <option value="AVAILABLE">AVAILABLE</option>
+                    <option value="RETIRED">RETIRED (permanent)</option>
+                </select>
+            </label>
+            <label class="field">Bulk quantity (leave blank when selecting an asset)
+                <input type="number" name="quantity" min="1" step="1" value="1">
+            </label>
+            <label class="field">Specific serialized asset (optional)
+                <select name="assetId">
+                    <option value="">Bulk / unserialized stock</option>
+                </select>
+            </label>
+            <label class="field">Audit reason (required)
+                <input type="text" name="reason" minlength="3" maxlength="400" required placeholder="e.g., Sensor enclosure cracked during bench check">
+            </label>
+            <small>Note: Active maintenance requests must be completed, retired, or cancelled inside the <a href="/maintenance.html">Maintenance Center</a>.</small>
+            <div class="actions">
+                <button type="submit" class="primary">Apply status transition</button>
+            </div>
+        </form>
+    </div>
+</dialog>
+
+<!-- Modal: Update Threshold -->
+<dialog id="modal-threshold" class="modal" aria-labelledby="threshold-title">
+    <div class="modal-head">
+        <h2 id="threshold-title">Configure Low-Stock Threshold</h2>
+        <button type="button" class="quiet btn-sm" data-close-modal aria-label="Close dialog">Close</button>
+    </div>
+    <div class="modal-body">
+        <form id="form-threshold">
+            <p id="threshold-context" class="intro" style="margin:0;"></p>
+            <label class="field">Low-stock alert threshold
+                <input type="number" name="lowStockThreshold" min="0" step="1" required>
+            </label>
+            <div class="actions">
+                <button type="submit" class="primary">Save threshold</button>
+            </div>
+        </form>
+    </div>
+</dialog>
+
+<!-- Modal: Register Serialized Asset -->
+<dialog id="modal-register-asset" class="modal" aria-labelledby="register-asset-title">
+    <div class="modal-head">
+        <h2 id="register-asset-title">Register Serialized Asset</h2>
+        <button type="button" class="quiet btn-sm" data-close-modal aria-label="Close dialog">Close</button>
+    </div>
+    <div class="modal-body">
+        <form id="form-register-asset">
+            <p id="register-asset-context" class="intro" style="margin:0;"></p>
+            <fieldset>
+                <legend>Inventory accounting mode</legend>
+                <div class="radio-stack">
+                    <label class="radio-option">
+                        <input type="radio" name="allocateMode" value="existing" checked>
+                        <span><strong>Tag an existing stock unit</strong> — assigns a serial code without increasing total stock.</span>
+                    </label>
+                    <label class="radio-option">
+                        <input type="radio" name="allocateMode" value="new">
+                        <span><strong>Add a newly acquired physical unit</strong> — registers a new unit and increases Available stock by +1.</span>
+                    </label>
+                </div>
+            </fieldset>
+            <label class="field">Custom asset code (optional — leave blank to auto-generate)
+                <input type="text" name="assetCode" pattern="[A-Za-z0-9_\-]{3,64}" maxlength="64" placeholder="e.g., SCOPE-LAB-01">
+            </label>
+            <label class="field">Manufacturer serial number (optional)
+                <input type="text" name="serialNumber" maxlength="100" placeholder="e.g., SN-99410-B">
+            </label>
+            <label class="field">Condition
+                <select name="condition">
+                    <option value="NEW">New</option>
+                    <option value="GOOD" selected>Good</option>
+                    <option value="FAIR">Fair</option>
+                </select>
+            </label>
+            <label class="field">Initial status
+                <select name="initialStatus">
+                    <option value="AVAILABLE" selected>Available</option>
+                    <option value="DAMAGED">Damaged</option>
+                    <option value="MAINTENANCE">Maintenance</option>
+                </select>
+            </label>
+            <label class="field">Notes (optional)
+                <textarea name="notes" rows="2" maxlength="500"></textarea>
+            </label>
+            <label class="field">Audit reason (optional)
+                <input type="text" name="reason" maxlength="400" placeholder="Asset onboarding audit note">
+            </label>
+            <div class="actions">
+                <button type="submit" class="primary">Register asset</button>
+            </div>
+        </form>
+    </div>
+</dialog>
+
+<!-- Modal: Asset Detail & Update -->
+<dialog id="modal-edit-asset" class="modal" aria-labelledby="edit-asset-title">
+    <div class="modal-head">
+        <h2 id="edit-asset-title">Asset Details</h2>
+        <button type="button" class="quiet btn-sm" data-close-modal aria-label="Close dialog">Close</button>
+    </div>
+    <div class="modal-body">
+        <form id="form-edit-asset">
+            <dl id="asset-detail-meta"></dl>
+            <label class="field">Serial number
+                <input type="text" name="serialNumber" maxlength="100">
+            </label>
+            <label class="field">Condition
+                <select name="condition" required>
+                    <option value="NEW">New</option>
+                    <option value="GOOD">Good</option>
+                    <option value="FAIR">Fair</option>
+                </select>
+            </label>
+            <label class="field">Notes
+                <textarea name="notes" rows="3" maxlength="500"></textarea>
+            </label>
+            <div class="actions">
+                <button type="submit" class="primary">Save asset metadata</button>
+                <a class="secondary button-link" id="asset-maintenance-shortcut" href="/maintenance.html">Open maintenance ticket</a>
+            </div>
+        </form>
+    </div>
+</dialog>
+
+<script type="module" src="/js/inventory.js"></script>
+</body>
+</html>

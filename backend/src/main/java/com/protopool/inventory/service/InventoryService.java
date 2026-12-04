@@ -22,11 +22,13 @@ import com.protopool.inventory.model.EquipmentAsset;
 import com.protopool.inventory.model.EquipmentInventory;
 import com.protopool.inventory.model.InventoryMovement;
 import com.protopool.inventory.model.InventoryStatus;
+import com.protopool.inventory.model.MaintenanceStatus;
 import com.protopool.inventory.model.MovementType;
 import com.protopool.inventory.model.TrackingMode;
 import com.protopool.inventory.repository.EquipmentAssetRepository;
 import com.protopool.inventory.repository.EquipmentInventoryRepository;
 import com.protopool.inventory.repository.InventoryMovementRepository;
+import com.protopool.inventory.repository.MaintenanceRecordRepository;
 import com.protopool.user.model.User;
 import com.protopool.user.service.UserService;
 import jakarta.persistence.EntityManager;
@@ -57,6 +59,8 @@ import java.util.function.Supplier;
 public class InventoryService {
 
     private static final Map<InventoryStatus, Set<InventoryStatus>> ALLOWED_TRANSITIONS;
+    private static final Set<MaintenanceStatus> ACTIVE_MAINTENANCE_STATUSES =
+            EnumSet.of(MaintenanceStatus.OPEN, MaintenanceStatus.IN_PROGRESS);
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -74,6 +78,7 @@ public class InventoryService {
     private final EquipmentInventoryRepository inventoryRepository;
     private final EquipmentAssetRepository assetRepository;
     private final InventoryMovementRepository movementRepository;
+    private final MaintenanceRecordRepository maintenanceRecordRepository;
     private final UserService userService;
     private final EntityManager entityManager;
 
@@ -81,12 +86,14 @@ public class InventoryService {
             EquipmentInventoryRepository inventoryRepository,
             EquipmentAssetRepository assetRepository,
             InventoryMovementRepository movementRepository,
+            MaintenanceRecordRepository maintenanceRecordRepository,
             UserService userService,
             EntityManager entityManager
     ) {
         this.inventoryRepository = inventoryRepository;
         this.assetRepository = assetRepository;
         this.movementRepository = movementRepository;
+        this.maintenanceRecordRepository = maintenanceRecordRepository;
         this.userService = userService;
         this.entityManager = entityManager;
     }
@@ -361,6 +368,17 @@ public class InventoryService {
         int qty = request.quantity();
         long serializedInSource = assetRepository.countByEquipmentIdAndStatus(equipmentId, from);
         long unserializedAvailable = (long) countInBucket(inv, from) - serializedInSource;
+        if (from == InventoryStatus.MAINTENANCE) {
+            long activeBulkMaintenance = maintenanceRecordRepository
+                    .sumBulkQuantityByEquipmentIdAndStatusIn(equipmentId, ACTIVE_MAINTENANCE_STATUSES);
+            unserializedAvailable -= activeBulkMaintenance;
+            if (qty > unserializedAvailable) {
+                throw new BadRequestException(
+                        "Maintenance units linked to active maintenance requests cannot be adjusted directly. "
+                                + "Use maintenance endpoints to complete, retire, or cancel them."
+                );
+            }
+        }
         if (qty > unserializedAvailable) {
             throw new BadRequestException(
                     "Insufficient unserialized " + from + " stock. Available for bulk adjustment: "
@@ -546,6 +564,156 @@ public class InventoryService {
         return toPagedMovements(result);
     }
 
+    /**
+     * Authoritative custodial verification shared by MaintenanceService.
+     */
+    public User requireVerifiedCustodian(String ownerEmail) {
+        return requireCustodian(ownerEmail);
+    }
+
+    public void assertEquipmentOwned(Long equipmentId, Long ownerId) {
+        inventoryRepository.findByEquipmentIdAndEquipmentOwnerId(equipmentId, ownerId)
+                .orElseThrow(InventoryService::notFound);
+    }
+
+    public LockedMaintenanceContext lockAndMoveToMaintenance(
+            Long equipmentId,
+            User owner,
+            InventoryStatus sourceStatus,
+            Long assetId,
+            int quantity,
+            Condition condition,
+            String reason
+    ) {
+        if (sourceStatus != InventoryStatus.AVAILABLE && sourceStatus != InventoryStatus.DAMAGED) {
+            throw new BadRequestException("Maintenance can only originate from AVAILABLE or DAMAGED stock.");
+        }
+
+        // Canonical lock order: EquipmentListing -> EquipmentInventory -> EquipmentAsset
+        EquipmentInventory inv = lockOwnedInventory(equipmentId, owner.getId());
+        EquipmentAsset lockedAsset = null;
+
+        if (assetId != null) {
+            if (quantity != 1) {
+                throw new BadRequestException("Serialized maintenance requests apply to exactly 1 asset unit.");
+            }
+            lockedAsset = assetRepository.findLockedByIdAndEquipmentIdAndOwnerId(assetId, equipmentId, owner.getId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Equipment asset not found."));
+            if (maintenanceRecordRepository.existsByAssetIdAndStatusIn(assetId, ACTIVE_MAINTENANCE_STATUSES)) {
+                throw new DuplicateResourceException(
+                        "An active maintenance request already exists for asset " + lockedAsset.getAssetCode() + "."
+                );
+            }
+            if (lockedAsset.getStatus() != sourceStatus) {
+                throw new BadRequestException(
+                        "Asset " + lockedAsset.getAssetCode() + " is currently "
+                                + lockedAsset.getStatus() + ", not " + sourceStatus + "."
+                );
+            }
+            if (countInBucket(inv, sourceStatus) < 1) {
+                throw new BadRequestException("Insufficient " + sourceStatus + " stock count.");
+            }
+            if (condition != null) {
+                lockedAsset.setCondition(condition);
+            }
+            lockedAsset.setStatus(InventoryStatus.MAINTENANCE);
+            lockedAsset = assetRepository.saveAndFlush(lockedAsset);
+        } else {
+            if (inv.getTrackingMode() == TrackingMode.SERIALIZED) {
+                throw new BadRequestException("Listing uses SERIALIZED mode; select an assetId for maintenance.");
+            }
+            if (quantity < 1) {
+                throw new BadRequestException("Maintenance quantity must be at least 1.");
+            }
+            long serializedInSource = assetRepository.countByEquipmentIdAndStatus(equipmentId, sourceStatus);
+            long eligibleBulk = (long) countInBucket(inv, sourceStatus) - serializedInSource;
+            if (quantity > eligibleBulk) {
+                throw new BadRequestException(
+                        "Insufficient unserialized " + sourceStatus + " stock available for maintenance ("
+                                + Math.max(0, eligibleBulk) + " eligible)."
+                );
+            }
+        }
+
+        applyBucketDelta(inv, sourceStatus, -quantity);
+        applyBucketDelta(inv, InventoryStatus.MAINTENANCE, quantity);
+        inv.getEquipment().syncAvailableStock(inv.getAvailableQuantity());
+        EquipmentInventory savedInv = inventoryRepository.saveAndFlush(inv);
+
+        recordMovement(
+                savedInv.getEquipment(),
+                lockedAsset,
+                MovementType.MAINTENANCE_START,
+                sourceStatus,
+                InventoryStatus.MAINTENANCE,
+                quantity,
+                savedInv.getAvailableQuantity(),
+                reason,
+                owner
+        );
+        return new LockedMaintenanceContext(savedInv, lockedAsset);
+    }
+
+    /**
+     * Acquires EquipmentListing -> EquipmentInventory -> EquipmentAsset locks prior to MaintenanceRecord lock.
+     */
+    public LockedMaintenanceContext lockForMaintenanceResolution(Long equipmentId, Long assetId, Long ownerId) {
+        EquipmentInventory inv = lockOwnedInventory(equipmentId, ownerId);
+        EquipmentAsset asset = null;
+        if (assetId != null) {
+            asset = assetRepository.findLockedByIdAndEquipmentIdAndOwnerId(assetId, equipmentId, ownerId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Equipment asset not found."));
+        }
+        return new LockedMaintenanceContext(inv, asset);
+    }
+
+    public void finalizeMaintenanceMove(
+            LockedMaintenanceContext lockCtx,
+            int quantity,
+            InventoryStatus targetStatus,
+            Condition repairedCondition,
+            MovementType movementType,
+            User actor,
+            String reason
+    ) {
+        EquipmentInventory inv = lockCtx.inventory();
+        EquipmentAsset asset = lockCtx.asset();
+
+        if (asset != null) {
+            if (quantity != 1) {
+                throw new BadRequestException("Serialized maintenance resolution applies to 1 unit.");
+            }
+            if (asset.getStatus() != InventoryStatus.MAINTENANCE) {
+                throw new BadRequestException("Asset " + asset.getAssetCode() + " is no longer in MAINTENANCE.");
+            }
+            asset.setStatus(targetStatus);
+            if (repairedCondition != null && targetStatus != InventoryStatus.RETIRED) {
+                asset.setCondition(repairedCondition);
+            }
+            assetRepository.saveAndFlush(asset);
+        }
+
+        applyBucketDelta(inv, InventoryStatus.MAINTENANCE, -quantity);
+        applyBucketDelta(inv, targetStatus, quantity);
+        inv.getEquipment().syncAvailableStock(inv.getAvailableQuantity());
+        EquipmentInventory savedInv = inventoryRepository.saveAndFlush(inv);
+
+        recordMovement(
+                savedInv.getEquipment(),
+                asset,
+                movementType,
+                InventoryStatus.MAINTENANCE,
+                targetStatus,
+                quantity,
+                savedInv.getAvailableQuantity(),
+                reason,
+                actor
+        );
+    }
+
+    public record LockedMaintenanceContext(EquipmentInventory inventory, EquipmentAsset asset) {
+    }
+
     private InventorySnapshot adjustSingleSerializedAsset(
             EquipmentInventory inv,
             Long assetId,
@@ -557,6 +725,14 @@ public class InventoryService {
         EquipmentAsset asset = assetRepository
                 .findLockedByIdAndEquipmentIdAndOwnerId(assetId, inv.getEquipmentId(), owner.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Equipment asset not found."));
+
+        if (from == InventoryStatus.MAINTENANCE
+                && maintenanceRecordRepository.existsByAssetIdAndStatusIn(assetId, ACTIVE_MAINTENANCE_STATUSES)) {
+            throw new BadRequestException(
+                    "Asset " + asset.getAssetCode() + " has an active maintenance request. "
+                            + "Use maintenance endpoints to complete, retire, or cancel it."
+            );
+        }
 
         if (asset.getStatus() != from) {
             throw new BadRequestException(
