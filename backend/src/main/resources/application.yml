@@ -40,6 +40,10 @@ protopool:
     scheduler-enabled: ${PROTOPOOL_WAITLIST_SCHEDULER_ENABLED:true}
   seed:
     demo-equipment: ${PROTOPOOL_SEED_DEMO_EQUIPMENT:false}
+  analytics:
+    python-enabled: ${PROTOPOOL_ANALYTICS_PYTHON_ENABLED:true}
+    python-bin: ${PROTOPOOL_ANALYTICS_PYTHON_BIN:/usr/bin/python3}
+    script-path: ${PROTOPOOL_ANALYTICS_SCRIPT_PATH:}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:8080,http://127.0.0.1:8080,http://localhost:5500,http://127.0.0.1:5500}
   security:

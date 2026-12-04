@@ -77,6 +77,9 @@ public class EquipmentListing {
     public User getOwner() { return owner; }
     public EquipmentCategory getCategory() { return category; }
     public String getName() { return name; }
+    public String getBrand() { return brand; }
+    public String getModel() { return model; }
+    public String getDescription() { return description; }
     public String getLocation() { return location; }
     public int getQuantity() { return quantity; }
     public Condition getCondition() { return condition; }
@@ -85,7 +88,10 @@ public class EquipmentListing {
     public BigDecimal getDeposit() { return deposit; }
     public BigDecimal getReplacementCost() { return replacementCost; }
     public String getImageKey() { return imageKey; }
+    public boolean isSample() { return sample; }
     public long getVersion() { return version; }
+    public Instant getUpdatedAt() { return updatedAt; }
+    public Map<String, String> getSpecifications() { return Map.copyOf(specifications); }
 
     public void syncAvailableStock(int availableQuantity) {
         this.quantity = Math.max(1, availableQuantity);

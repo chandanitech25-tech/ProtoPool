@@ -79,7 +79,9 @@ public class SecurityConfig {
                                 "/dashboard.html",
                                 "/marketplace.html", "/equipment.html", "/my-equipment.html", "/wishlist.html",
                                 "/my-bookings.html", "/my-waitlist.html", "/notifications.html",
+                                "/project-builder.html", "/budget-optimizer.html", "/compatibility-checker.html",
                                 "/owner-bookings.html", "/owner-waitlist.html", "/owner-handover.html",
+                                "/asset-tracking.html", "/analytics.html",
                                 "/inventory.html", "/maintenance.html",
                                 "/css/**",
                                 "/js/**",
@@ -93,7 +95,7 @@ public class SecurityConfig {
                                 "/api/v1/auth/login",
                                 "/api/v1/auth/logout"
                         ).permitAll()
-                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/equipment", "/api/v1/equipment/**", "/api/v1/categories").permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/equipment", "/api/v1/equipment/**", "/api/v1/categories", "/api/v1/engineering/templates").permitAll()
                         .requestMatchers("/api/v1/owner/**").hasAnyRole("OWNER", "CLUB_ADMIN")
                         .requestMatchers("/diagnostics.html", "/api/v1/admin/**").hasRole("PLATFORM_ADMIN")
                         .anyRequest().authenticated()

@@ -1201,3 +1201,123 @@ test("QR equipment custody lifecycle: student pickup/return QR, owner verificati
     assert.deepEqual(ownerConsole, [], "Unexpected handover UI console/page errors: " + ownerConsole.join("; "));
     assert.deepEqual(ownerFailed, [], "Unexpected handover UI HTTP >=400 responses: " + ownerFailed.join("; "));
 });
+
+test("12. Smart project builder, DSA budget optimizer, compatibility checker, asset tracking and analytics work end-to-end", async t => {
+    const owner = await tab(t);
+    const admin = await tab(t);
+    const student = await tab(t);
+    const errors = [];
+    const failed = [];
+    for (const page of [owner, student]) {
+        page.on("pageerror", err => errors.push(err.message));
+        page.on("console", msg => {
+            if (msg.type() === "error") errors.push(msg.text());
+        });
+        page.on("response", res => {
+            if (res.status() >= 400) failed.push(`${res.status()} ${res.url()}`);
+        });
+    }
+
+    await register(owner, "OWNER", "eng-owner@example.test");
+    await hasText(owner, "#title", "Equipment owner dashboard");
+    await apply(owner, "Engineering Owner Lab");
+
+    await login(admin, adminEmail);
+    await hasText(admin, "#title", "Platform admin dashboard");
+    await admin.locator("#queue article").filter({hasText: "Engineering Owner Lab"})
+        .getByRole("button", {name: "Approve request"}).click();
+    await hasText(admin, "#queue-notice", "Request approved");
+
+    await owner.goto("/dashboard.html");
+    await hasText(owner, "#owner-inventory", "Asset Tracking");
+    await hasText(owner, "#owner-inventory", "Analytics & Forecasting");
+
+    await register(student, "STUDENT", "eng-student@example.test");
+    await hasText(student, "#student-nav-cards", "Smart Project Builder");
+    const dashboardText = await student.locator("#tools").textContent();
+    assert.equal(dashboardText.includes("Coming Soon"), false, "Dashboard tools must not show Coming Soon");
+
+    // Seed an active controller + sensor via API so Project Builder & Budget Optimizer match live catalog
+    await owner.evaluate(async () => {
+        const {api} = await import("/js/api.js");
+        const cats = await api("/api/v1/categories");
+        const mcu = cats.find(c => c.name === "Microcontrollers") || cats[0];
+        const sen = cats.find(c => c.name === "Sensors") || cats[0];
+        const uno = await api("/api/v1/owner/equipment", "POST", {
+            name: "Arduino UNO R3 Builder Board",
+            categoryId: mcu.id,
+            brand: "Arduino",
+            model: "UNO R3",
+            description: "5V microcontroller board for Autonomous Rover prototyping.",
+            location: "Maker Bay 1",
+            quantity: 3,
+            condition: "GOOD",
+            dailyRate: 40,
+            deposit: 200
+        });
+        await api(`/api/v1/owner/equipment/${uno.id}/coa-specs`, "PUT", {
+            controllerFamily: "ARDUINO_AVR",
+            operatingVoltageV: 5.0,
+            logicLevelV: 5.0,
+            communicationInterfaces: "UART,I2C,SPI,PWM,ANALOG,GPIO",
+            gpioPinsAvailable: 14,
+            referencePurchasePriceInr: 950
+        });
+        await api("/api/v1/owner/equipment", "POST", {
+            name: "HC-SR04 Ultrasonic Distance Sensor",
+            categoryId: sen.id,
+            brand: "Maker",
+            model: "HC-SR04",
+            description: "Ultrasonic sensor module for rover obstacle avoidance.",
+            location: "Maker Bay 1",
+            quantity: 4,
+            condition: "NEW",
+            dailyRate: 15,
+            deposit: 100
+        });
+    });
+
+    // 1. Smart Project Builder
+    await student.goto("/project-builder.html");
+    await student.locator("#pb-generate-btn").click();
+    await hasText(student, "#pb-bom-body", "Arduino UNO R3 Builder Board");
+    await student.locator("#pb-save-btn").click();
+    await hasText(student, "#pb-saved-list", "Autonomous Obstacle-Avoiding Rover");
+
+    // 2. DSA Budget Optimizer
+    await student.locator("#pb-send-optimizer").click();
+    await student.waitForURL(/\/budget-optimizer\.html/);
+    await student.locator("#opt-run-btn").click();
+    await hasText(student, "#opt-dp-card", "Multiple-Choice 0-1 Knapsack");
+    await hasText(student, "#opt-greedy-card", "Greedy Heuristic");
+
+    // 3. Hardware Compatibility Checker
+    await student.goto("/compatibility-checker.html");
+    await student.locator("button[data-preset='RPI4']").click();
+    await student.locator("button[data-preset='ANALOG_SOIL']").click();
+    await student.locator("#cmp-run-btn").click();
+    await hasText(student, "#cmp-verdict", "INCOMPATIBLE");
+    await hasText(student, "#cmp-findings", "INTERFACE_BUS_MISMATCH");
+
+    // 4. Owner Asset Tracking & Analytics Dashboard
+    await owner.goto("/asset-tracking.html");
+    await hasText(owner, "#trk-equip-body", "Arduino UNO R3 Builder Board");
+    await owner.goto("/analytics.html");
+    await hasText(owner, "#ana-forecast-box", "INSUFFICIENT_DATA");
+    await hasText(owner, "#ana-equip-body", "Arduino UNO R3 Builder Board");
+
+    // Responsive check across Desktop (1280), Tablet (768), Mobile (390)
+    for (const urlPath of ["/project-builder.html", "/budget-optimizer.html", "/compatibility-checker.html", "/analytics.html"]) {
+        for (const viewport of [{width: 1280, height: 800}, {width: 768, height: 1024}, {width: 390, height: 844}]) {
+            const actor = urlPath === "/analytics.html" ? owner : student;
+            await actor.setViewportSize(viewport);
+            await actor.goto(urlPath);
+            await actor.waitForLoadState("networkidle");
+            const overflow = await actor.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+            assert.equal(overflow, false, `Horizontal overflow at ${viewport.width}px on ${urlPath}`);
+        }
+    }
+
+    assert.deepEqual(errors, [], "Unexpected Phase 6/7 UI errors: " + errors.join("; "));
+    assert.deepEqual(failed, [], "Unexpected Phase 6/7 HTTP >=400 responses: " + failed.join("; "));
+});

@@ -11,10 +11,10 @@ ProtoPool is a scalable peer-to-peer and institutional hardware-sharing platform
 - **Frontend:** HTML5, CSS3, Vanilla JavaScript (ES Modules)
 - **Backend:** Java 25 (LTS), Spring Boot 3.5.16, Spring MVC, Spring Security, Hibernate / Spring Data JPA, Bean Validation, Actuator
 - **Database:** MySQL 8+ (with H2 MySQL-mode for isolated tests and optional local `dev` fallback)
+- **Analytics & Data Science:** Python 3.9+, Pandas, NumPy (lightweight linear trend + 3-week moving average demand forecasting with deterministic Java fallback)
 - **Testing:** JUnit 5, Mockito, Spring MockMvc, multithreaded `ExecutorService` / `CountDownLatch` concurrency suites, Playwright/Chrome E2E regression, MySQL persistence & InnoDB concurrency tests, Python `unittest`
 - **Build & Tooling:** Maven Wrapper (`./mvnw`), Git
-- **Completed Scope:** Foundation, Identity & MySQL (Phases 1–2), Equipment Marketplace & Wishlist (Phase 3), Authoritative Inventory, Concurrency/DSA Verification, Maintenance Lifecycle, SaaS Owner Dashboard & Server CSV Exports (Phase 4), Rental Booking Engine, Student/Owner UIs, Reservation Calendar & Secure QR Handover/Inspection Custody Lifecycle (Phase 5A–5G)
-- **Planned Extensions:** Final Phase 5 Verification & Stabilization (Phase 5H), DSA & COA Smart Builder/Compatibility Engines (Phase 6), Python Demand Forecasting (`analytics/`, Phase 7), optional C/C++ Hardware Integration (`hardware/`)
+- **Completed Scope:** Phases 1–7 complete MVP — Identity & MySQL (Phases 1–2), Equipment Marketplace & Wishlist (Phase 3), Authoritative Inventory, Maintenance & Server CSV Exports (Phase 4), Rental Booking Engine, FIFO Waitlist, Reservation Calendar & Secure QR Custody Lifecycle (Phase 5), Smart Project Builder, Multiple-Choice 0-1 Knapsack DP vs Greedy Budget Optimizer, COA Hardware Compatibility Checker & Unified Asset Tracking (Phase 6), and Python Pandas/NumPy Owner Analytics & Demand Forecasting (Phase 7)
 
 ---
 
@@ -26,7 +26,7 @@ ProtoPool/
 ├── .gitignore                # Excludes .env, target/, node_modules/, __pycache__/
 ├── .java-version             # Project-level LTS JDK target (25)
 ├── README.md
-├── analytics/                # Future Python demand forecasting module
+├── analytics/                # Python Pandas/NumPy analytics & demand forecasting (`protopool_analytics.py`, `test_analytics.py`)
 ├── hardware/                 # Optional future C/C++ hardware integration
 ├── database/
 │   ├── schema.sql            # Active Phase 2 MySQL baseline (users, verification_requests)
@@ -34,12 +34,13 @@ ProtoPool/
 │   ├── mysql-init.sql        # Least-privilege MySQL user provisioning blueprint
 │   ├── setup_mysql.py        # Private MySQL setup & check helper
 │   ├── test_setup_mysql.py   # Python unit tests for setup helper
-│   ├── future-schema.sql     # Future Phases 4-6 blueprint
+│   ├── future-schema.sql     # Historical Phase 3-6 early design blueprint
 │   └── migrations/
-│       ├── V003__equipment_marketplace.sql   # Additive Phase 3 tables & 12 categories
-│       ├── V004__inventory_management.sql    # Additive Phase 4 inventory, assets, movements & maintenance tables
-│       └── V005__rental_bookings.sql         # Additive Phase 5 rental bookings, items & FIFO waitlist tables
-│       └── V006__equipment_custody_and_qr.sql# Additive Phase 5G QR tokens, asset assignments, inspections & custody log
+│       ├── V003__equipment_marketplace.sql       # Additive Phase 3 tables & 12 categories
+│       ├── V004__inventory_management.sql        # Additive Phase 4 inventory, assets, movements & maintenance tables
+│       ├── V005__rental_bookings.sql             # Additive Phase 5 rental bookings, items & FIFO waitlist tables
+│       ├── V006__equipment_custody_and_qr.sql    # Additive Phase 5G QR tokens, asset assignments, inspections & custody log
+│       └── V007__engineering_suite_and_specs.sql # Additive Phase 6 COA specs, saved project plans & plan BOM items
 ├── docs/
 │   ├── API.md                # REST API reference (Phases 1-5G)
 │   ├── ARCHITECTURE.md       # Modular monolith architecture & locking hierarchy
@@ -154,9 +155,11 @@ For MySQL provisioning, `.env` creation, Phase 3 & Phase 4 migrations (`V003`, `
 - **Marketplace Homepage:** `/`
 - **Catalog & Filters:** `/marketplace.html`
 - **Equipment Details:** `/equipment.html?id=<id>`
+- **Student Engineering Suite:** `/project-builder.html`, `/budget-optimizer.html`, `/compatibility-checker.html`
 - **Owner Listings CRUD:** `/my-equipment.html` (verified `OWNER` / `CLUB_ADMIN` only)
 - **Inventory SaaS Workspace:** `/inventory.html#overview` (`#stock`, `#assets`, `#movements`, `#reports` — verified `OWNER` / `CLUB_ADMIN` only)
-- **Maintenance Center:** `/maintenance.html` (verified `OWNER` / `CLUB_ADMIN` only)
+- **Maintenance & QR Handover:** `/maintenance.html`, `/owner-bookings.html`, `/owner-handover.html`, `/owner-waitlist.html` (verified `OWNER` / `CLUB_ADMIN` only)
+- **Asset Tracking & Analytics:** `/asset-tracking.html`, `/analytics.html` (verified `OWNER` / `CLUB_ADMIN` only)
 - **Wishlist:** `/wishlist.html` (authenticated)
 - **Workspace & Auth:** `/login.html`, `/register.html`, `/dashboard.html`, `/profile.html`, `/verification.html`
 - **Admin Diagnostics:** `/diagnostics.html` (`PLATFORM_ADMIN` only)

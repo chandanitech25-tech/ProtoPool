@@ -253,4 +253,25 @@ public class EquipmentService {
             wishes.save(w);
         }
     }
+
+    public EquipmentListing findOwnedListing(long id, String email) {
+        return owned(id, email);
+    }
+
+    public List<EquipmentListing> findOwnerListingEntities(Long ownerId) {
+        return listings.findByOwnerIdOrderByIdDesc(ownerId);
+    }
+
+    public List<EquipmentListing> listActiveMarketplaceEntities() {
+        Specification<EquipmentListing> spec = (root, query, cb) -> {
+            var owner = root.join("owner");
+            return cb.and(
+                    cb.equal(root.get("status"), Status.ACTIVE),
+                    cb.equal(owner.get("accountStatus"), AccountStatus.ACTIVE),
+                    cb.equal(owner.get("verificationStatus"), VerificationStatus.VERIFIED),
+                    owner.get("role").in(Role.OWNER, Role.CLUB_ADMIN)
+            );
+        };
+        return listings.findAll(spec, PageRequest.of(0, 200, Sort.by("dailyRate", "id"))).getContent();
+    }
 }

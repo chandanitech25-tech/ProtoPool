@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0F172A">
+    <title>Smart Project Builder · ProtoPool</title>
+    <link rel="icon" href="/favicon.svg">
+    <link rel="stylesheet" href="/css/workspace.css">
+    <link rel="stylesheet" href="/css/booking.css">
+    <link rel="stylesheet" href="/css/engineering.css">
+</head>
+<body data-student="project-builder">
+<a class="skip" href="#content">Skip to project builder</a>
+<header class="topbar"><div class="wide nav-row">
+    <a class="brand" href="/" aria-label="ProtoPool home"><img src="/favicon.svg" alt="" width="40" height="40">ProtoPool</a>
+    <nav aria-label="Student engineering navigation">
+        <a href="/marketplace.html">Marketplace</a>
+        <a href="/project-builder.html" aria-current="page">Project Builder</a>
+        <a href="/budget-optimizer.html">Budget Optimizer</a>
+        <a href="/compatibility-checker.html">Compatibility</a>
+        <a href="/my-bookings.html">My Bookings</a>
+        <a href="/dashboard.html">Workspace</a>
+        <button type="button" class="quiet" id="logout" hidden>Sign out</button>
+    </nav>
+</div></header>
+
+<main id="content" class="wide workspace">
+    <div class="section-head">
+        <div>
+            <p class="kicker">Deterministic BOM &amp; Cost Planner</p>
+            <h1>Smart Robotics Project Builder</h1>
+            <p class="intro">Select a robotics or IoT template (or build a custom BOM), match verified campus hardware from the live catalog, compare rent-vs-buy costs, run COA checks, and save plans to your workspace.</p>
+        </div>
+        <div class="booking-actions">
+            <a class="secondary button-link" href="/budget-optimizer.html">Open DSA Budget Optimizer</a>
+            <a class="secondary button-link" href="/compatibility-checker.html">Compatibility Checker</a>
+        </div>
+    </div>
+
+    <p id="pb-notice" class="notice" role="status" aria-live="polite"></p>
+    <div id="pb-auth-guard" class="empty-panel" hidden></div>
+
+    <div id="pb-main" class="section-stack" hidden>
+        <section class="eng-card">
+            <div class="section-head">
+                <div>
+                    <h2>1. Choose Starter Project Template</h2>
+                    <p class="metadata">Deterministic blueprints matched against ProtoPool active inventory.</p>
+                </div>
+            </div>
+            <div id="pb-templates" class="template-cards" role="group" aria-label="Project templates"></div>
+        </section>
+
+        <section class="eng-card">
+            <h2>2. Project Scope, Budget &amp; Dates</h2>
+            <form id="pb-form" class="section-stack">
+                <div class="eng-grid-3">
+                    <label class="field" for="pb-title">Project Title
+                        <input id="pb-title" name="projectTitle" maxlength="160" required placeholder="Autonomous Rover Build">
+                    </label>
+                    <label class="field" for="pb-category">Category
+                        <input id="pb-category" name="projectCategory" maxlength="64" required value="Autonomous Robotics">
+                    </label>
+                    <label class="field" for="pb-budget">Target Rental Budget (₹ INR)
+                        <input id="pb-budget" name="targetBudgetInr" type="number" min="0" step="10" required value="1800">
+                    </label>
+                </div>
+                <div class="eng-grid-3">
+                    <label class="field" for="pb-days">Rental Duration (days)
+                        <input id="pb-days" name="rentalDays" type="number" min="1" max="365" required value="7">
+                    </label>
+                    <label class="field" for="pb-start">Optional Pickup Date
+                        <input id="pb-start" name="startDate" type="date">
+                    </label>
+                    <label class="field" for="pb-end">Optional Return Date
+                        <input id="pb-end" name="endDate" type="date">
+                    </label>
+                </div>
+                <label class="field" for="pb-notes">Engineering Requirements / Notes
+                    <textarea id="pb-notes" name="requirementsNotes" rows="2" maxlength="1000" placeholder="Specify sensor range, load payload, or wireless requirements…"></textarea>
+                </label>
+
+                <div class="section-head">
+                    <h3>Bill of Materials (BOM) Component Slots</h3>
+                    <button type="button" id="pb-add-slot" class="secondary">+ Add Custom Slot</button>
+                </div>
+                <div id="pb-slots" class="section-stack"></div>
+
+                <div class="booking-actions">
+                    <button type="submit" class="primary" id="pb-generate-btn">Generate BOM &amp; Marketplace Matches</button>
+                    <button type="button" class="secondary" id="pb-save-btn" disabled>Save Plan to Account</button>
+                </div>
+            </form>
+        </section>
+
+        <section id="pb-results" class="eng-card" hidden>
+            <div class="section-head">
+                <div>
+                    <h2>3. Generated BOM &amp; Cost Comparison</h2>
+                    <p id="pb-cost-note" class="metadata"></p>
+                </div>
+                <div class="booking-actions">
+                    <button type="button" id="pb-send-optimizer" class="secondary">Optimize This BOM</button>
+                    <button type="button" id="pb-send-compat" class="secondary">Inspect Full COA Compatibility</button>
+                </div>
+            </div>
+
+            <div id="pb-metrics" class="compare-highlight"></div>
+            <div id="pb-compat-banner"></div>
+
+            <div class="table-wrap">
+                <table class="data-table" aria-label="Generated project BOM">
+                    <thead>
+                    <tr>
+                        <th>Component Slot</th>
+                        <th>Matched Listing</th>
+                        <th>Qty</th>
+                        <th>Rental Cost</th>
+                        <th>Deposit</th>
+                        <th>Purchase Ref (₹)</th>
+                        <th>Action</th>
+                    </tr>
+                    </thead>
+                    <tbody id="pb-bom-body"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="eng-card">
+            <div class="section-head">
+                <div>
+                    <h2>4. Saved Project Plans</h2>
+                    <p class="metadata">Persisted to your ProtoPool student workspace.</p>
+                </div>
+                <button type="button" id="pb-refresh-saved" class="secondary">Refresh Saved</button>
+            </div>
+            <div id="pb-saved-list" class="section-stack"></div>
+        </section>
+    </div>
+</main>
+<script type="module" src="/js/project-builder.js"></script>
+</body>
+</html>

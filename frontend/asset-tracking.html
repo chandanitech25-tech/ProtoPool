@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0F172A">
+    <title>Asset &amp; Custody Tracking · ProtoPool</title>
+    <link rel="icon" href="/favicon.svg">
+    <link rel="stylesheet" href="/css/workspace.css">
+    <link rel="stylesheet" href="/css/inventory-workspace.css">
+    <link rel="stylesheet" href="/css/booking.css">
+    <link rel="stylesheet" href="/css/engineering.css">
+</head>
+<body data-workspace="asset-tracking-saas">
+<a class="skip" href="#main">Skip to asset tracking workspace</a>
+<header class="topbar">
+    <div class="wide nav-row">
+        <a class="brand" href="/" aria-label="ProtoPool home"><img src="/favicon.svg" width="40" height="40" alt="">ProtoPool</a>
+        <nav aria-label="Primary">
+            <a href="/dashboard.html">Overview</a>
+            <a href="/my-equipment.html" class="custodian-nav" hidden>My equipment</a>
+            <a href="/inventory.html#overview" class="custodian-nav" hidden>Inventory</a>
+            <a href="/maintenance.html" class="custodian-nav" hidden>Maintenance</a>
+            <a href="/owner-bookings.html" class="custodian-nav" hidden>Bookings</a>
+            <a href="/owner-handover.html" class="custodian-nav" hidden>Handover QR</a>
+            <a href="/asset-tracking.html" class="custodian-nav" aria-current="page" hidden>Tracking</a>
+            <a href="/analytics.html" class="custodian-nav" hidden>Analytics</a>
+            <a href="/profile.html">Profile</a>
+            <button type="button" class="quiet" id="logout" hidden>Sign out</button>
+        </nav>
+    </div>
+</header>
+
+<main id="main" class="wide">
+    <p id="notice" class="notice" role="status" aria-live="polite"></p>
+    <div id="loading" class="stack" style="margin-top:1.5rem;" role="status" aria-label="Loading tracking workspace">
+        <div class="skeleton"></div><div class="skeleton"></div>
+    </div>
+    <button id="retry" type="button" class="secondary" hidden>Retry loading</button>
+
+    <section id="restricted" class="panel" style="margin-top:2rem;" hidden>
+        <p class="kicker">Access restricted</p>
+        <h2>Verified custodian access required</h2>
+        <p>Only active, platform-verified owners and club administrators can inspect serialized custody trails and utilization telemetry.</p>
+        <div class="actions" style="margin-top:1rem;">
+            <a class="primary button-link" id="restricted-verify" href="/verification.html" hidden>Manage verification</a>
+            <a class="secondary button-link" href="/dashboard.html">Back to dashboard</a>
+        </div>
+    </section>
+
+    <div id="workspace-shell" class="saas-shell" hidden>
+        <aside>
+            <button id="mobile-menu-toggle" type="button" class="secondary mobile-menu-btn" aria-expanded="false" aria-controls="saas-sidebar">
+                Workspace menu
+            </button>
+            <div id="saas-sidebar" class="saas-sidebar"></div>
+        </aside>
+
+        <div class="saas-main section-stack">
+            <div class="section-head">
+                <div>
+                    <p class="kicker">Unified Custody, Movement &amp; Utilization</p>
+                    <h1>Equipment &amp; Asset Tracking</h1>
+                    <p class="intro">Monitor live issued custody holders, overdue returns, serialized unit condition histories, maintenance events, and 30-day utilization rates.</p>
+                </div>
+                <div class="booking-actions">
+                    <input id="trk-search" type="search" maxlength="100" placeholder="Filter asset code / equipment…">
+                    <button type="button" id="trk-refresh" class="secondary">Refresh</button>
+                </div>
+            </div>
+
+            <section id="trk-kpis" class="kpi-strip" aria-label="Tracking KPIs"></section>
+
+            <section class="eng-card">
+                <h2>Active Custody &amp; Overdue Holds</h2>
+                <div id="trk-holds" class="section-stack"></div>
+            </section>
+
+            <section class="eng-card">
+                <h2>Equipment Fleet Utilization &amp; Availability</h2>
+                <div class="table-wrap">
+                    <table class="data-table" aria-label="Equipment fleet tracking">
+                        <thead><tr><th>Equipment</th><th>Category</th><th>Available / Capacity</th><th>Issued</th><th>Maint.</th><th>Overdue</th><th>30d Util %</th><th>Maint. Spend</th></tr></thead>
+                        <tbody id="trk-equip-body"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="eng-card">
+                <h2>Serialized Assets Ledger</h2>
+                <div class="table-wrap">
+                    <table class="data-table" aria-label="Serialized assets ledger">
+                        <thead><tr><th>Asset Code</th><th>Equipment</th><th>Status</th><th>Current Holder / Ref</th><th>Rentals</th><th>30d Util %</th><th>Forensic History</th></tr></thead>
+                        <tbody id="trk-assets-body"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="eng-card">
+                <h2>Recent Custody &amp; Movement Timeline</h2>
+                <div id="trk-timeline" class="section-stack"></div>
+            </section>
+        </div>
+    </div>
+
+    <dialog id="trk-dialog" class="pp-dialog" aria-labelledby="trk-modal-title">
+        <div class="booking-panel-head">
+            <h2 id="trk-modal-title">Asset History</h2>
+            <button type="button" data-close-modal class="quiet">Close</button>
+        </div>
+        <div id="trk-modal-body" class="section-stack" style="margin-top:.75rem;"></div>
+    </dialog>
+</main>
+<script type="module" src="/js/asset-tracking.js"></script>
+</body>
+</html>

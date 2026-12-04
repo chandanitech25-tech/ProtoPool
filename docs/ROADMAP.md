@@ -34,13 +34,14 @@
 - **5E (Completed):** Interactive rental availability & quotation panel (`equipment.html`), `my-bookings.html`, `my-waitlist.html`, `notifications.html`, student notification bell, upgraded Student Hub on `dashboard.html`, and Playwright E2E regression tests (`25d06e6`).
 - **5F (Completed):** Owner Booking Requests, Pre-Approval Availability Verification, Mandatory Rejection & Cancellation Flows, IST Reservation Calendar (`/api/v1/owner/bookings/calendar`), Confirmed vs Pending Conflict Management (`/api/v1/owner/bookings/conflict-report`), Owner Read-Only FIFO Waitlist Workspace (`owner-waitlist.html`), unified owner sidebar navigation, and Playwright E2E + Java integration verification (`885885b`).
 - **5G (Completed):** Cryptographic single-use QR pickup/return tokens (`QrCodeService` via local ZXing), serialized & bulk `CONFIRMED -> ISSUED -> RETURNED` physical stock handover, mandatory return condition inspections, automatic damaged-return `MaintenanceRecord` creation, overdue detection, `V006__equipment_custody_and_qr.sql`, upgraded `my-bookings.html`, and dedicated `owner-handover.html` QR workspace.
-- **5H (Next):** Phase 5 end-to-end stabilization, MySQL `V006` validation, and academic demo freeze.
+- **5H (Completed):** End-to-end QR custody, overdue detection, booking/waitlist stabilization, and Phase 5 Git checkpoint (`6e4b278`).
 
-## Phase 6: Intelligent Engineering Suite (DSA & COA)
-- Add `equipment_specs` COA metadata (voltage, current, buses, architecture).
-- Build **Hardware Compatibility Checker** (voltage mismatch, current overload, bus conflicts).
-- Build **Smart Project Builder**, **Budget Optimizer** (knapsack optimization), and **Alternative Component Recommender**.
+## Phase 6: Intelligent Engineering Suite & Unified Asset Tracking (Completed)
+- **6A (Smart Project Builder):** Deterministic starter robotics/IoT templates, real catalog BOM matching, rent-vs-sourced-purchase comparisons, and persistent `project_plans` / `project_plan_items` CRUD (`V007__engineering_suite_and_specs.sql`).
+- **6B (DSA Budget Optimizer):** Multiple-Choice 0-1 Knapsack Dynamic Programming (`O(M * B_u * K)`) compared side-by-side with Greedy value-per-rupee heuristic (`O(N log N)`) over live catalog stock and date availability.
+- **6C (Hardware Compatibility Checker):** Structured `equipment_coa_specs` metadata + rule-based COA engine verifying voltage rails, logic levels (`3.3V`/`5V`), `I2C`/`SPI`/`UART`/`PWM`/`ANALOG` buses, GPIO pin budgets, current draw, motor drivers, and connectors with explicit `INSUFFICIENT_INFO` reporting.
+- **6D (Unified Asset Tracking):** Reuses QR custody, serialized assets, inventory movements, and maintenance records in `asset-tracking.html`.
 
-## Phase 7: Analytics & Demand Forecasting
-- Implement startup KPIs: asset utilization rate, idle-asset recovery, revenue, and damage incidence trends.
-- Integrate `analytics/` Python forecasting pipeline once sufficient booking history accumulates.
+## Phase 7: Python Pandas/NumPy Analytics & Demand Forecasting (Completed)
+- Implemented `analytics/protopool_analytics.py` (`pandas` + `numpy`) and `OwnerAnalyticsService` (`/api/v1/owner/analytics/report`, `/export` CSV, `analytics.html`).
+- Enforces honest financial separation (estimated rental value vs deposits), verified-only student savings (zero fake retail prices), zero-division guards, and `INSUFFICIENT_DATA` forecasting honesty when historical windows are sparse.

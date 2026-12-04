@@ -64,4 +64,10 @@ public interface EquipmentAssetRepository extends JpaRepository<EquipmentAsset, 
     );
 
     long countByEquipmentIdAndStatus(Long equipmentId, InventoryStatus status);
+
+    @EntityGraph(attributePaths = {"equipment", "equipment.category"})
+    List<EquipmentAsset> findByEquipmentOwnerIdOrderByEquipmentIdDescIdAsc(Long ownerId);
+
+    @EntityGraph(attributePaths = {"equipment", "equipment.category"})
+    Optional<EquipmentAsset> findDetailedByIdAndEquipmentOwnerId(Long id, Long ownerId);
 }

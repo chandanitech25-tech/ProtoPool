@@ -94,6 +94,7 @@ dl, ul { margin: 0; padding: 0; }
 .fact:last-child, #future li:last-child { border: 0; }
 dt { color: #526574; } dd { margin: 0; text-align: right; font-weight: 600; min-width: 0; }
 .tag { background: #eff4f4; color: #465962; border-radius: 20px; font: 550 .79rem/1.5 var(--mono); padding: .2rem .65rem; white-space: nowrap; }
+.tag.live { background: #ecfaf4; color: #0e4c3b; border: 1px solid #82d0b4; }
 .action { display: block; padding: .5rem 0; }
 .entry { border-top: 1px solid var(--line); padding-block: 1.15rem; }
 .entry h3, .entry p { margin-bottom: .4rem; }

@@ -185,6 +185,30 @@ Detailed security & custody walkthrough: [QR_AND_CUSTODY_ARCHITECTURE.md](QR_AND
 
 - **`/owner-handover.html`** — Camera QR scanner (`BarcodeDetector` + manual fallback), Step-2 verified pickup issue + asset selection, mandatory return inspection form, overdue alerts, and custody history
 
+## 15. Smart Project Builder, DSA Budget Optimizer, COA Compatibility, Asset Tracking & Owner Analytics (Phases 6 & 7)
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `GET` | `/api/v1/equipment/{id}/coa-specs` | Public / Optional User | Retrieves structured COA electrical/interface specs & optional DB purchase price reference (`missingSpecFields` explicitly listed, never fabricated) |
+| `PUT` | `/api/v1/owner/equipment/{id}/coa-specs` | Verified `OWNER` / `CLUB_ADMIN` (listing owner) | Creates or updates structured `equipment_coa_specs` metadata for hardware compatibility & retail savings comparison |
+| `GET` | `/api/v1/engineering/templates` | Public | Lists built-in deterministic robotics & IoT starter project templates |
+| `POST` | `/api/v1/projects/generate` | Authenticated | Matches active catalog inventory & live date availability to BOM requirements, computes rent-vs-sourced-purchase totals, and previews COA compatibility |
+| `POST` | `/api/v1/projects/optimize` | Authenticated | Runs **Multiple-Choice 0-1 Knapsack DP** and **Greedy value-per-rupee heuristic** over real catalog + live availability, comparing optimal utility, costs, runtime (µs), and complexity/quantization limits |
+| `POST` | `/api/v1/projects/compatibility-check` | Authenticated | Evaluates logic voltage, supply range, communication buses (`I2C`, `SPI`, `UART`, `PWM`, `ANALOG`, `GPIO`), GPIO pin budget, current budget, motor-driver ratings & connectors (`COMPATIBLE`, `INCOMPATIBLE`, `INSUFFICIENT_INFO`) |
+| `GET/POST/PUT/DELETE` | `/api/v1/projects`, `/api/v1/projects/{id}` | Active `STUDENT` (plan owner) | Persistent CRUD management for saved student project BOM plans (`project_plans` & `project_plan_items`) |
+| `GET` | `/api/v1/owner/tracking/workspace` | Verified `OWNER` / `CLUB_ADMIN` | Unified custody holds, overdue units, per-equipment utilization, serialized asset ledger, and merged movement/custody timeline |
+| `GET` | `/api/v1/owner/tracking/assets/{assetId}` | Verified `OWNER` / `CLUB_ADMIN` (asset owner) | Per-asset forensic rental custody history, inspection conditions, maintenance tickets, and movement log |
+| `GET` | `/api/v1/owner/tracking/equipment/{equipmentId}` | Verified `OWNER` / `CLUB_ADMIN` (equipment owner) | Per-equipment tracking breakdown, serialized unit statuses, active holds, and maintenance cost rollup |
+| `GET` | `/api/v1/owner/analytics/report` | Verified `OWNER` / `CLUB_ADMIN` | Runs `analytics/protopool_analytics.py` (Pandas/NumPy, with deterministic Java fallback) for category demand, estimated booking revenue vs deposits disclaimer, maintenance spend, waitlist backlog, verified-only student savings, and 4-week demand forecast (`INSUFFICIENT_DATA` guard when `< 4` weekly buckets or `< 3` bookings) |
+| `GET` | `/api/v1/owner/analytics/export` | Verified `OWNER` / `CLUB_ADMIN` | Streams RFC-4180 formula-neutralized UTF-8 CSV report covering summary KPIs, category demand, equipment metrics, and forecast status |
+
+- **`/project-builder.html`** — Deterministic Robotics/IoT BOM planner, live catalog match, rent-vs-buy comparison, saved plan management
+- **`/budget-optimizer.html`** — Interactive Multiple-Choice 0-1 Knapsack DP vs Greedy comparison against live date availability
+- **`/compatibility-checker.html`** — Rule-based COA electrical & bus checker with honest `INSUFFICIENT_INFO` callouts
+- **`/asset-tracking.html`** — Unified owner custody, overdue monitoring, fleet utilization, and forensic asset trails
+- **`/analytics.html`** — Owner demand charts, waitlist/maintenance analytics, 4-week NumPy forecast, and CSV export
+
+
 
 
 

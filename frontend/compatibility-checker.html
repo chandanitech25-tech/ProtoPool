@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0F172A">
+    <title>Hardware Compatibility Checker · ProtoPool</title>
+    <link rel="icon" href="/favicon.svg">
+    <link rel="stylesheet" href="/css/workspace.css">
+    <link rel="stylesheet" href="/css/booking.css">
+    <link rel="stylesheet" href="/css/engineering.css">
+</head>
+<body data-student="compatibility-checker">
+<a class="skip" href="#content">Skip to compatibility checker</a>
+<header class="topbar"><div class="wide nav-row">
+    <a class="brand" href="/" aria-label="ProtoPool home"><img src="/favicon.svg" alt="" width="40" height="40">ProtoPool</a>
+    <nav aria-label="Compatibility checker navigation">
+        <a href="/marketplace.html">Marketplace</a>
+        <a href="/project-builder.html">Project Builder</a>
+        <a href="/budget-optimizer.html">Budget Optimizer</a>
+        <a href="/compatibility-checker.html" aria-current="page">Compatibility</a>
+        <a href="/my-bookings.html">My Bookings</a>
+        <a href="/dashboard.html">Workspace</a>
+        <button type="button" class="quiet" id="logout" hidden>Sign out</button>
+    </nav>
+</div></header>
+
+<main id="content" class="wide workspace">
+    <div class="section-head">
+        <div>
+            <p class="kicker">Rule-Based COA Electrical &amp; Interface Verification</p>
+            <h1>Hardware Compatibility Checker</h1>
+            <p class="intro">Verify operating voltage rails, 3.3V/5V logic levels, communication buses (I2C, SPI, UART, PWM, Analog), GPIO pin budgets, current draw limits, and motor driver ratings before booking hardware.</p>
+        </div>
+        <a class="secondary button-link" href="/project-builder.html">Open Project Builder</a>
+    </div>
+
+    <p id="cmp-notice" class="notice" role="status" aria-live="polite"></p>
+    <div id="cmp-auth-guard" class="empty-panel" hidden></div>
+
+    <div id="cmp-main" class="section-stack" hidden>
+        <div class="eng-grid-2">
+            <section class="eng-card">
+                <h2>1. Select Marketplace Equipment</h2>
+                <div class="booking-actions">
+                    <select id="cmp-catalog-select" aria-label="Choose marketplace listing"></select>
+                    <button type="button" id="cmp-add-listing" class="secondary">Add Listing</button>
+                </div>
+                <ul id="cmp-selected-listings" class="bullet-list"></ul>
+            </section>
+
+            <section class="eng-card">
+                <div class="section-head">
+                    <div>
+                        <h2>2. Quick Component Presets &amp; Ad-Hoc Specs</h2>
+                        <p class="metadata">Test custom parts alongside catalog rentals.</p>
+                    </div>
+                </div>
+                <div class="booking-actions">
+                    <button type="button" class="secondary preset-btn" data-preset="ARDUINO_UNO">+ Arduino Uno (5V)</button>
+                    <button type="button" class="secondary preset-btn" data-preset="ESP32">+ ESP32 (3.3V)</button>
+                    <button type="button" class="secondary preset-btn" data-preset="RPI4">+ Raspberry Pi 4 (3.3V, No ADC)</button>
+                    <button type="button" class="secondary preset-btn" data-preset="ANALOG_SOIL">+ Analog Soil Sensor (5V ANALOG)</button>
+                    <button type="button" class="secondary preset-btn" data-preset="L298N">+ L298N Motor Driver</button>
+                    <button type="button" class="secondary preset-btn" data-preset="LIPO_12V">+ 12V 3S LiPo Battery</button>
+                </div>
+                <ul id="cmp-custom-list" class="bullet-list"></ul>
+            </section>
+        </div>
+
+        <section class="eng-card">
+            <div class="booking-panel-head">
+                <label class="chip-toggle">
+                    <input id="cmp-level-shifter" type="checkbox"> Bidirectional 3.3V &harr; 5V logic-level shifter included in wiring harness
+                </label>
+                <div class="booking-actions">
+                    <button type="button" id="cmp-clear-btn" class="quiet">Clear All</button>
+                    <button type="button" id="cmp-run-btn" class="primary">Run COA Compatibility Check</button>
+                </div>
+            </div>
+        </section>
+
+        <section id="cmp-results" class="section-stack" hidden>
+            <div id="cmp-verdict" class="verdict-banner"></div>
+            <div id="cmp-kpis" class="compare-highlight"></div>
+            <section class="eng-card">
+                <h2>Rule Findings</h2>
+                <div id="cmp-findings" class="section-stack"></div>
+            </section>
+            <section class="eng-card">
+                <h2>Component Metadata Audit</h2>
+                <div class="table-wrap">
+                    <table class="data-table" aria-label="Component COA metadata audit">
+                        <thead><tr><th>Component</th><th>Detected Role</th><th>COA Metadata Complete?</th><th>Missing Fields (Never Guessed)</th></tr></thead>
+                        <tbody id="cmp-audit-body"></tbody>
+                    </table>
+                </div>
+                <p id="cmp-disclaimer" class="disclaimer-note"></p>
+            </section>
+        </section>
+    </div>
+</main>
+<script type="module" src="/js/compatibility-checker.js"></script>
+</body>
+</html>

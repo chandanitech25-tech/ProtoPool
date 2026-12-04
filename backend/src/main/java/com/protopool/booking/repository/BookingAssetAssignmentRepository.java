@@ -30,4 +30,16 @@ public interface BookingAssetAssignmentRepository extends JpaRepository<BookingA
               AND a.returnedAt IS NULL
             """)
     boolean existsActiveAssignmentForAsset(@Param("assetId") Long assetId);
+
+    @EntityGraph(attributePaths = {"booking", "booking.student", "asset", "equipment"})
+    List<BookingAssetAssignment> findByAssetIdOrderByAssignedAtDescIdDesc(Long assetId);
+
+    @EntityGraph(attributePaths = {"booking", "booking.student", "asset", "equipment"})
+    @Query("""
+            SELECT a FROM BookingAssetAssignment a
+            WHERE a.booking.owner.id = :ownerId
+              AND a.returnedAt IS NULL
+            ORDER BY a.booking.endDate ASC, a.id ASC
+            """)
+    List<BookingAssetAssignment> findActiveByOwnerId(@Param("ownerId") Long ownerId);
 }

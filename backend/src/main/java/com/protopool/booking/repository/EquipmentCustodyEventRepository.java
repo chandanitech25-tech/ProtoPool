@@ -21,4 +21,7 @@ public interface EquipmentCustodyEventRepository extends JpaRepository<Equipment
             ORDER BY e.createdAt DESC, e.id DESC
             """)
     List<EquipmentCustodyEvent> findRecentByOwnerId(@Param("ownerId") Long ownerId, Pageable pageable);
+
+    @EntityGraph(attributePaths = {"actor", "booking", "equipment"})
+    List<EquipmentCustodyEvent> findByEquipmentIdOrderByCreatedAtDescIdDesc(Long equipmentId, Pageable pageable);
 }

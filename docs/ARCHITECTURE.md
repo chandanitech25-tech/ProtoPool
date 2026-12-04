@@ -22,15 +22,17 @@ flowchart TB
         User["user (Profiles, VerificationRequests, Admin Vetting)"]
         Equipment["equipment (Categories, JPA Specifications Browse, Owner CRUD, LocalListingImages, Wishlist, Opt-in Seeders)"]
         Inventory["inventory (EquipmentInventory, Serialized Assets, Movements Ledger, MaintenanceService, CsvExportService)"]
-        Future["Phases 5-7: booking (Rentals/QR) · planner (DSA/COA) · analytics"]
+        Future["Phases 5-7 Completed: booking (Rentals/QR/Waitlist) · engineering (BOM/DP/COA) · tracking · analytics"]
     end
 
     DB[("MySQL 8+ (InnoDB, utf8mb4)")]
     Images[("Local Sanitized JPEG Store (~/.protopool/equipment-images)")]
+    PyAnalytics[("Python 3.9+ Pandas/NumPy Pipeline (analytics/protopool_analytics.py)")]
 
     Client -->|REST JSON + Cookies| Security --> Controllers --> Monolith
     Monolith -->|Spring Data JPA / Hibernate| DB
     Equipment -->|Validated Re-encoded JPEGs| Images
+    Monolith -.->|Subprocess JSON + Fallback| PyAnalytics
 ```
 
 ## 2. Implemented Security & Concurrency Controls (Phases 1–4)
@@ -52,9 +54,9 @@ flowchart TB
 3. **Safe Image Upload Pipeline:**
    - `LocalListingImages` inspects actual image decoders via `ImageIO` (accepts JPEG/PNG up to 4 MiB and 12 MP), redraws onto a fresh RGB buffer (stripping metadata/payloads), saves as UUID `.jpg`, and uses Spring `TransactionSynchronization` to delete orphaned files on commit or rollback.
 
-## 3. Upcoming Technical Pillars (Phases 5–7)
+## 3. Implemented Engineering, Tracking & Analytics Pillars (Phases 5–7)
 
-- **Rental Booking Engine & QR Tracking (Phase 5):** Date-interval overlap checks, `RESERVED`/`ISSUED` ledger transitions, FIFO waitlist, and QR check-in/out condition inspection.
-- **COA Hardware Compatibility Engine (Phase 6):** Logic voltage, current budget, and bus interface matching (I2C/SPI/UART/PWM).
-- **DSA Smart Project Builder & Budget Optimizer (Phase 6):** Knapsack/constraint optimization and compatible component recommendations.
-- **Python Demand Forecasting (Phase 7):** Offline time-series forecasting in `analytics/` once sufficient rental history exists.
+- **Rental Booking Engine, FIFO Waitlist & QR Custody (Phase 5):** Date-interval `O(n log n)` sweep-line checks, `RESERVED`/`ISSUED` ledger transitions, FIFO waitlist auto-promotion, and SHA-256 single-use ZXing QR check-in/out condition inspection (`V005`, `V006`).
+- **COA Hardware Compatibility Engine (`com.protopool.engineering.service.CompatibilityService`, Phase 6C):** Rule-based verification of logic levels (`3.3V` vs `5.0V`), power rail ranges, bus interfaces (`I2C`/`SPI`/`UART`/`PWM`/`ANALOG`), GPIO pin budgets, current draw limits, motor drivers, and connectors—explicitly reporting `INSUFFICIENT_INFO` when COA specs are absent.
+- **DSA Smart Project Builder & Knapsack Budget Optimizer (`ProjectBuilderService`, `BudgetOptimizerService`, Phases 6A–6B):** Deterministic robotics/IoT templates, live catalog matching, and quantized **Multiple-Choice 0-1 Knapsack DP (`O(M * B_u * K)`)** benchmarked side-by-side against **Greedy heuristic (`O(N log N)`)** (`V007`).
+- **Unified Asset Tracking & Python Pandas/NumPy Demand Forecasting (`OwnerTrackingService`, `OwnerAnalyticsService`, `analytics/protopool_analytics.py`, Phases 6D & 7):** Per-asset forensic timelines, estimated rental revenue vs refundable deposits accounting separation, verified-only student savings, and NumPy linear trend + 3-week moving average forecasting guarded by `INSUFFICIENT_DATA` thresholds.

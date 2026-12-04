@@ -1,12 +1,15 @@
 # ProtoPool database guide
 
-ProtoPool mein Phase 2–5A ki **13 base tables** + Phase 5G (`V006__equipment_custody_and_qr.sql`) ki **4 additive custody tables** = **17 tables architecture** hai:
+ProtoPool mein Phase 2–5A ki **13 base tables** + Phase 5G (`V006__equipment_custody_and_qr.sql`) ki **4 custody tables** + Phase 6 (`V007__engineering_suite_and_specs.sql`) ki **3 engineering/COA tables** = **20 tables architecture** hai:
 - **Phase 2 baseline ([schema.sql](../database/schema.sql)):** `users` aur `verification_requests`.
 - **Phase 3 marketplace migration ([V003__equipment_marketplace.sql](../database/migrations/V003__equipment_marketplace.sql)):** `equipment_categories`, `equipment_listings`, `equipment_specifications`, aur `equipment_wishlist`.
 - **Phase 4 inventory & maintenance migration ([V004__inventory_management.sql](../database/migrations/V004__inventory_management.sql)):** `equipment_inventory`, `equipment_assets`, `inventory_movements`, aur `maintenance_records`.
 - **Phase 5A booking & FIFO waitlist migration ([V005__rental_bookings.sql](../database/migrations/V005__rental_bookings.sql)):** `bookings`, `booking_items`, aur `waitlist_queue` (`idx_waitlist_fifo (equipment_id, status, joined_at, id)` & `idx_waitlist_student (student_id, status, joined_at)`).
-- **Phase 5G QR handover, asset assignment & return inspection migration ([V006__equipment_custody_and_qr.sql](../database/migrations/V006__equipment_custody_and_qr.sql)):** `booking_handover_tokens`, `booking_asset_assignments`, `booking_return_inspections`, aur `equipment_custody_events`. Run with MySQL DBA account (`mysql -u root -p protopool < database/migrations/V006__equipment_custody_and_qr.sql`) before running MySQL `ddl-auto=validate` checks.
-- **Future blueprint:** [future-schema.sql](../database/future-schema.sql) Phases 6–7 (COA specs, analytics) ke liye hai.
+- **Phase 5G QR handover, asset assignment & return inspection migration ([V006__equipment_custody_and_qr.sql](../database/migrations/V006__equipment_custody_and_qr.sql)):** `booking_handover_tokens`, `booking_asset_assignments`, `booking_return_inspections`, aur `equipment_custody_events`.
+- **Phase 6 Engineering & COA specs migration ([V007__engineering_suite_and_specs.sql](../database/migrations/V007__engineering_suite_and_specs.sql)):** `equipment_coa_specs`, `project_plans`, aur `project_plan_items`.
+- **Combined DBA execution command (when migrating from Phase 5F 13-table MySQL to 20-table Phase 6/7):**
+  `mysql -u root -p protopool < database/migrations/V006__equipment_custody_and_qr.sql && mysql -u root -p protopool < database/migrations/V007__engineering_suite_and_specs.sql`
+  (Keep `protopool_app` DML-only with `SELECT, INSERT, UPDATE, DELETE` on `protopool.*`; never grant DDL to the application user.)
 
 ## Local MySQL setup
 

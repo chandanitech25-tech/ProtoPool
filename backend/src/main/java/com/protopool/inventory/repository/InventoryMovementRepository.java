@@ -6,6 +6,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.List;
+
 public interface InventoryMovementRepository extends JpaRepository<InventoryMovement, Long> {
 
     @EntityGraph(attributePaths = {"equipment", "asset", "performedBy"})
@@ -13,6 +15,9 @@ public interface InventoryMovementRepository extends JpaRepository<InventoryMove
 
     @EntityGraph(attributePaths = {"equipment", "asset", "performedBy"})
     Page<InventoryMovement> findByEquipmentOwnerIdOrderByCreatedAtDescIdDesc(Long ownerId, Pageable pageable);
+
+    @EntityGraph(attributePaths = {"equipment", "asset", "performedBy"})
+    List<InventoryMovement> findByAssetIdOrderByCreatedAtDescIdDesc(Long assetId);
 
     long countByEquipmentId(Long equipmentId);
 }

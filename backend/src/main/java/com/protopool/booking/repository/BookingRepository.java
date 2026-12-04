@@ -193,4 +193,10 @@ public interface BookingRepository extends JpaRepository<Booking, Long>, JpaSpec
             @Param("ownerId") Long ownerId,
             @Param("statuses") Collection<BookingStatus> statuses
     );
+
+    @EntityGraph(attributePaths = {"student", "owner", "equipment", "equipment.category"})
+    List<Booking> findAllByOwnerIdOrderByRequestedAtDescIdDesc(Long ownerId);
+
+    @EntityGraph(attributePaths = {"student", "owner", "equipment", "equipment.category"})
+    List<Booking> findByEquipmentIdOrderByStartDateDescIdDesc(Long equipmentId);
 }

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0F172A">
+    <title>Owner Analytics &amp; Demand Forecasting · ProtoPool</title>
+    <link rel="icon" href="/favicon.svg">
+    <link rel="stylesheet" href="/css/workspace.css">
+    <link rel="stylesheet" href="/css/inventory-workspace.css">
+    <link rel="stylesheet" href="/css/booking.css">
+    <link rel="stylesheet" href="/css/engineering.css">
+</head>
+<body data-workspace="owner-analytics-saas">
+<a class="skip" href="#main">Skip to analytics dashboard</a>
+<header class="topbar">
+    <div class="wide nav-row">
+        <a class="brand" href="/" aria-label="ProtoPool home"><img src="/favicon.svg" width="40" height="40" alt="">ProtoPool</a>
+        <nav aria-label="Primary">
+            <a href="/dashboard.html">Overview</a>
+            <a href="/my-equipment.html" class="custodian-nav" hidden>My equipment</a>
+            <a href="/inventory.html#overview" class="custodian-nav" hidden>Inventory</a>
+            <a href="/maintenance.html" class="custodian-nav" hidden>Maintenance</a>
+            <a href="/owner-bookings.html" class="custodian-nav" hidden>Bookings</a>
+            <a href="/owner-handover.html" class="custodian-nav" hidden>Handover QR</a>
+            <a href="/asset-tracking.html" class="custodian-nav" hidden>Tracking</a>
+            <a href="/analytics.html" class="custodian-nav" aria-current="page" hidden>Analytics</a>
+            <a href="/profile.html">Profile</a>
+            <button type="button" class="quiet" id="logout" hidden>Sign out</button>
+        </nav>
+    </div>
+</header>
+
+<main id="main" class="wide">
+    <p id="notice" class="notice" role="status" aria-live="polite"></p>
+    <div id="loading" class="stack" style="margin-top:1.5rem;" role="status" aria-label="Loading analytics workspace">
+        <div class="skeleton"></div><div class="skeleton"></div>
+    </div>
+    <button id="retry" type="button" class="secondary" hidden>Retry loading</button>
+
+    <section id="restricted" class="panel" style="margin-top:2rem;" hidden>
+        <p class="kicker">Access restricted</p>
+        <h2>Verified custodian access required</h2>
+        <p>Only active, platform-verified owners and club administrators can access equipment demand analytics and CSV exports.</p>
+        <div class="actions" style="margin-top:1rem;">
+            <a class="primary button-link" id="restricted-verify" href="/verification.html" hidden>Manage verification</a>
+            <a class="secondary button-link" href="/dashboard.html">Back to dashboard</a>
+        </div>
+    </section>
+
+    <div id="workspace-shell" class="saas-shell" hidden>
+        <aside>
+            <button id="mobile-menu-toggle" type="button" class="secondary mobile-menu-btn" aria-expanded="false" aria-controls="saas-sidebar">
+                Workspace menu
+            </button>
+            <div id="saas-sidebar" class="saas-sidebar"></div>
+        </aside>
+
+        <div class="saas-main section-stack">
+            <div class="section-head">
+                <div>
+                    <p class="kicker">Python Pandas / NumPy Operational Intelligence</p>
+                    <h1>Owner Rental Analytics &amp; Forecasting</h1>
+                    <p class="intro">Analyze category demand, booking utilization, maintenance expenditure, waitlist backlog, verified student savings, and statistical demand trends.</p>
+                </div>
+                <div class="booking-actions">
+                    <span id="ana-engine-chip" class="tz-chip">Loading engine…</span>
+                    <button type="button" id="ana-refresh" class="secondary">Refresh</button>
+                    <a class="primary button-link" href="/api/v1/owner/analytics/export" download>Export CSV Report</a>
+                </div>
+            </div>
+
+            <div id="ana-disclaimer" class="disclaimer-note"></div>
+            <section id="ana-kpis" class="kpi-strip" aria-label="Analytics summary"></section>
+
+            <div class="eng-grid-2">
+                <section class="eng-card">
+                    <h2>Popular Categories &amp; Unit-Day Demand</h2>
+                    <div id="ana-cat-bars" class="bar-list"></div>
+                </section>
+                <section class="eng-card">
+                    <h2>Demand Forecasting (4-Week Horizon)</h2>
+                    <div id="ana-forecast-box" class="section-stack"></div>
+                </section>
+            </div>
+
+            <section class="eng-card">
+                <h2>Equipment Demand, Waitlist Pressure &amp; Costs</h2>
+                <div class="table-wrap">
+                    <table class="data-table" aria-label="Equipment analytics performance">
+                        <thead><tr><th>Equipment</th><th>Category</th><th>Bookings</th><th>Unit-Days</th><th>Utilization %</th><th>Waitlist</th><th>Est. Value (₹)</th><th>Maint. Cost (₹)</th></tr></thead>
+                        <tbody id="ana-equip-body"></tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
+    </div>
+</main>
+<script type="module" src="/js/analytics.js"></script>
+</body>
+</html>

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0F172A">
+    <title>DSA Budget Optimizer · ProtoPool</title>
+    <link rel="icon" href="/favicon.svg">
+    <link rel="stylesheet" href="/css/workspace.css">
+    <link rel="stylesheet" href="/css/booking.css">
+    <link rel="stylesheet" href="/css/engineering.css">
+</head>
+<body data-student="budget-optimizer">
+<a class="skip" href="#content">Skip to budget optimizer</a>
+<header class="topbar"><div class="wide nav-row">
+    <a class="brand" href="/" aria-label="ProtoPool home"><img src="/favicon.svg" alt="" width="40" height="40">ProtoPool</a>
+    <nav aria-label="Budget optimizer navigation">
+        <a href="/marketplace.html">Marketplace</a>
+        <a href="/project-builder.html">Project Builder</a>
+        <a href="/budget-optimizer.html" aria-current="page">Budget Optimizer</a>
+        <a href="/compatibility-checker.html">Compatibility</a>
+        <a href="/my-bookings.html">My Bookings</a>
+        <a href="/dashboard.html">Workspace</a>
+        <button type="button" class="quiet" id="logout" hidden>Sign out</button>
+    </nav>
+</div></header>
+
+<main id="content" class="wide workspace">
+    <div class="section-head">
+        <div>
+            <p class="kicker">Multiple-Choice 0-1 Knapsack DP vs Greedy Heuristic</p>
+            <h1>DSA Rental Budget Optimizer</h1>
+            <p class="intro">Solve component selection against live ProtoPool catalog stock and date availability. Compare exact quantized Dynamic Programming against the Greedy value-per-rupee heuristic side by side.</p>
+        </div>
+        <a class="secondary button-link" href="/project-builder.html">Back to Project Builder</a>
+    </div>
+
+    <p id="opt-notice" class="notice" role="status" aria-live="polite"></p>
+    <div id="opt-auth-guard" class="empty-panel" hidden></div>
+
+    <div id="opt-main" class="section-stack" hidden>
+        <section class="eng-card">
+            <h2>Optimization Constraints &amp; Slots</h2>
+            <form id="opt-form" class="section-stack">
+                <div class="eng-grid-3">
+                    <label class="field" for="opt-budget">Maximum Budget (₹ INR)
+                        <input id="opt-budget" type="number" min="0" step="10" required value="1200">
+                    </label>
+                    <label class="field" for="opt-days">Rental Duration (days)
+                        <input id="opt-days" type="number" min="1" max="365" required value="7">
+                    </label>
+                    <label class="field chip-toggle" style="align-self:end; padding-bottom:.5rem;">
+                        <input id="opt-include-dep" type="checkbox"> Include refundable deposits inside budget cap
+                    </label>
+                </div>
+                <div class="eng-grid-2">
+                    <label class="field" for="opt-start">Check Live Availability From (optional)
+                        <input id="opt-start" type="date">
+                    </label>
+                    <label class="field" for="opt-end">Check Live Availability To (optional)
+                        <input id="opt-end" type="date">
+                    </label>
+                </div>
+
+                <div class="section-head">
+                    <h3>Required &amp; Optional Equipment Slots</h3>
+                    <button type="button" id="opt-add-slot" class="secondary">+ Add Component Slot</button>
+                </div>
+                <div id="opt-slots" class="section-stack"></div>
+
+                <button type="submit" class="primary" id="opt-run-btn">Run DP Knapsack &amp; Greedy Comparison</button>
+            </form>
+        </section>
+
+        <section id="opt-results" class="section-stack" hidden>
+            <div id="opt-infeasible-banner" class="verdict-banner INCOMPATIBLE" hidden></div>
+
+            <div class="eng-grid-2">
+                <article class="eng-card" id="opt-dp-card"></article>
+                <article class="eng-card" id="opt-greedy-card"></article>
+            </div>
+
+            <section class="eng-card">
+                <h2>Algorithmic Complexity &amp; Limitations</h2>
+                <p id="opt-complexity-time" class="metadata"></p>
+                <p id="opt-complexity-space" class="metadata"></p>
+                <ul id="opt-limitations" class="bullet-list"></ul>
+            </section>
+        </section>
+    </div>
+</main>
+<script type="module" src="/js/budget-optimizer.js"></script>
+</body>
+</html>

@@ -1,10 +1,16 @@
-# ProtoPool Intelligent Analytics (Python — Phase 6+)
+# ProtoPool Intelligent Analytics (Python + Pandas + NumPy — Phase 7)
 
-This directory is reserved for ProtoPool's offline and batch **Python** analytics and demand-forecasting pipeline.
+This directory contains ProtoPool's operational analytics and demand-forecasting pipeline backed by **Python 3.9+**, **Pandas**, and **NumPy**.
 
-## Planned Scope
-- Seasonal and exam-cycle robotics component demand forecasting
-- Campus utilization heatmaps and idle-inventory recommendations
-- Pricing elasticity insights for equipment owners and clubs
+## Implemented Modules
+- `protopool_analytics.py`: CLI & subprocess JSON-to-JSON/CSV analytics engine invoked by `OwnerAnalyticsService` (or standalone via `python3 analytics/protopool_analytics.py --input export.json --format json`).
+  - Category demand, booking trends, waitlist pressure, maintenance expenditure, and 30-day inventory utilization (with zero-capacity division guards).
+  - Honest financial separation: **Estimated Rental Revenue** (`CONFIRMED` + `ISSUED` + `RETURNED` subtotals) vs **Refundable Deposits Tracked** (`CONFIRMED` + `ISSUED`), without claiming live payment settlement.
+  - **Verified Student Rental Savings**: computed strictly over bookings carrying an explicit DB `reference_purchase_price_inr` in `equipment_coa_specs`.
+  - **4-Week Demand Forecast**: NumPy Linear Trend (`np.polyfit`) + 3-Week Moving Average Ensemble with residual band; automatically emits `status = "INSUFFICIENT_DATA"` when fewer than 4 distinct weeks or 3 active bookings exist.
+- `test_analytics.py`: `unittest` suite verifying sparse `INSUFFICIENT_DATA` honesty, zero-capacity guards, multi-week forecasting, verified savings, and CSV formula-injection escaping.
 
-> Activated in Phase 6 once sufficient transactional booking history exists in MySQL.
+## Commands
+```bash
+/usr/bin/python3 -m unittest discover -s analytics -p "test_*.py" -v
+```

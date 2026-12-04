@@ -84,4 +84,7 @@ public interface MaintenanceRecordRepository extends JpaRepository<MaintenanceRe
     );
 
     long countByEquipmentOwnerIdAndStatusIn(Long ownerId, List<MaintenanceStatus> statuses);
+
+    @EntityGraph(attributePaths = {"equipment", "asset", "reportedBy", "completedBy"})
+    List<MaintenanceRecord> findByAssetIdOrderByReportedAtDescIdDesc(Long assetId);
 }

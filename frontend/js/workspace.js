@@ -7,9 +7,19 @@ const page = document.body.dataset.workspace;
 const roles = {STUDENT: "Student", OWNER: "Equipment owner", CLUB_ADMIN: "Club admin", PLATFORM_ADMIN: "Platform admin"};
 const statuses = {PENDING: "Pending", VERIFIED: "Approved", REJECTED: "Rejected"};
 const tools = {
-    STUDENT: ["Smart Project Builder"],
-    OWNER: ["Rental analytics"],
-    CLUB_ADMIN: []
+    STUDENT: [
+        {title: "Smart Project Builder", href: "/project-builder.html", badge: "Live"},
+        {title: "DSA Budget Optimizer", href: "/budget-optimizer.html", badge: "Live"},
+        {title: "Hardware Compatibility Checker", href: "/compatibility-checker.html", badge: "Live"}
+    ],
+    OWNER: [
+        {title: "Equipment & Asset Tracking", href: "/asset-tracking.html", badge: "Live"},
+        {title: "Rental Analytics & Forecasting", href: "/analytics.html", badge: "Live"}
+    ],
+    CLUB_ADMIN: [
+        {title: "Equipment & Asset Tracking", href: "/asset-tracking.html", badge: "Live"},
+        {title: "Rental Analytics & Forecasting", href: "/analytics.html", badge: "Live"}
+    ]
 };
 const isApplicant = role => role === "OWNER" || role === "CLUB_ADMIN";
 const node = (tag, text, className) => {
@@ -172,6 +182,12 @@ async function dashboard(data) {
             ]);
             const cards = [
                 ["Browse Equipment", "Search campus robotics kits, sensors, and lab hardware.", "Live catalog", "/marketplace.html", "Browse catalog"],
+                ["Smart Project Builder", "Generate BOMs, match campus listings, compare rent-vs-buy, and save builds.",
+                    "Templates + Custom BOM", "/project-builder.html", "Open Project Builder"],
+                ["DSA Budget Optimizer", "Compare exact 0-1 Knapsack DP and Greedy optimization on live availability.",
+                    "DP vs Greedy DSA", "/budget-optimizer.html", "Open Optimizer"],
+                ["Compatibility Checker", "Audit voltage rails, 3.3V/5V logic, GPIO pins, I2C/SPI buses & motor drivers.",
+                    "Rule-Based COA Engine", "/compatibility-checker.html", "Check Compatibility"],
                 ["My Bookings", "Track pending approvals, confirmed slots, and cancellations.",
                     `${allBk.totalElements || 0} total · ${pendingBk.totalElements || 0} pending · ${confirmedBk.totalElements || 0} confirmed`,
                     "/my-bookings.html", "Open My Bookings"],
@@ -240,14 +256,15 @@ async function dashboard(data) {
         }
     }
     const roleTools = tools[profile.role] || [];
-    if (!roleTools.length) {
+    if (!roleTools.length || (isApplicant(profile.role) && !data.privilegedFeaturesEnabled)) {
         $("#tools").hidden = true;
     } else {
-        for (const title of roleTools) {
+        $("#future").replaceChildren(...roleTools.map(tool => {
             const item = node("li");
-            item.append(node("strong", title), node("span", "Coming Soon", "tag"));
-            $("#future").append(item);
-        }
+            const actionLink = link(tool.title, tool.href, "action");
+            item.append(actionLink, node("span", tool.badge, "tag live"));
+            return item;
+        }));
     }
 }
 

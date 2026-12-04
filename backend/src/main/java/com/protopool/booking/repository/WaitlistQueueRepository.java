@@ -169,4 +169,7 @@ public interface WaitlistQueueRepository
             ORDER BY w.equipment.id ASC
             """)
     List<Object[]> summarizeByOwnerId(@Param("ownerId") Long ownerId);
+
+    @EntityGraph(attributePaths = {"student", "equipment", "equipment.category"})
+    List<WaitlistEntry> findByEquipmentOwnerIdOrderByJoinedAtDescIdDesc(Long ownerId);
 }
