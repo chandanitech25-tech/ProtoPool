@@ -114,6 +114,10 @@ public class EquipmentService {
         int available = inventoryService.resolveMarketplaceAvailableQuantity(e.id, e.quantity);
         return Result.from(e, true, available);
     }
+
+    public EquipmentListing findVisibleListing(long id, String viewerEmail) {
+        return visible(id, viewerEmail);
+    }
     public byte[] image(long id, String email) { return images.read(visible(id,email).imageKey); }
 
     private User publisher(String email) {

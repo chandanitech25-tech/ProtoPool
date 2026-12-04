@@ -27,6 +27,8 @@ spring:
 
 protopool:
   version: 0.2.0-SNAPSHOT
+  booking:
+    timezone: ${PROTOPOOL_BOOKING_TIMEZONE:Asia/Kolkata}
   seed:
     demo-equipment: ${PROTOPOOL_SEED_DEMO_EQUIPMENT:false}
   cors:

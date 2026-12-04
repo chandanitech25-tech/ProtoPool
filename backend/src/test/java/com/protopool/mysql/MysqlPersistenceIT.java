@@ -18,6 +18,8 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -49,59 +51,116 @@ class MysqlPersistenceIT {
         String listingName = "Smoke Sensor " + suffix.substring(0, 8);
         String password = UUID.randomUUID().toString();
         long listingId;
+        Long createdBookingId = null;
+        String createdBookingRef = null;
+        LocalDate start = LocalDate.now(ZoneId.of("Asia/Kolkata")).plusDays(3);
+        LocalDate end = start.plusDays(3);
         try (Connection db = DriverManager.getConnection(url, "protopool_app", System.getenv("DB_PASSWORD"))) {
-            try (var s = db.createStatement(); var rows = s.executeQuery("SELECT DATABASE(), CURRENT_USER()")) {
-                assertTrue(rows.next());
-                assertEquals("protopool", rows.getString(1));
-                assertEquals("protopool_app@localhost", rows.getString(2));
-            }
-            try (var s = db.createStatement(); var rows = s.executeQuery(Files.readString(Path.of("../database/check-schema.sql")))) {
-                assertFalse(rows.next(), "MySQL keys, indexes or table settings differ from the Phase 2 baseline");
-            }
-            try (var server = new Server(adminEmail, password)) {
-                Client student = new Client(server.origin);
-                assertEquals("MySQL", db.getMetaData().getDatabaseProductName());
-                assertTrue(student.call("GET", "/api/v1/health", null, 200).at("/database/connected").asBoolean());
-                assertEquals(12, student.call("GET", "/api/v1/categories", null, 200).size());
-                student.register(studentEmail, password, "STUDENT");
-                student.call("PUT", ME, Map.of("fullName", "Updated Smoke Student"), 200);
-                Client owner = new Client(server.origin);
-                owner.register(ownerEmail, password, "OWNER");
-                long verifId = owner.call("POST", HISTORY, Map.of("organizationName", "Smoke Lab", "justificationNotes", "I maintain lab equipment."), 201)
-                        .get("id").asLong();
-                Client admin = new Client(server.origin);
-                admin.login(adminEmail, password);
-                admin.call("POST", "/api/v1/admin/verification-requests/" + verifId + "/approve", Map.of("remarks", "Smoke approved"), 200);
-                long categoryId = owner.call("GET", "/api/v1/categories", null, 200).at("/0/id").asLong();
-                listingId = owner.call("POST", "/api/v1/owner/equipment", Map.of(
-                        "name", listingName,
-                        "categoryId", categoryId,
-                        "description", "Smoke test hardware listing for restart persistence.",
-                        "location", "Smoke Lab 101",
-                        "quantity", 2,
-                        "condition", "GOOD",
-                        "dailyRate", 95.00
-                ), 201).get("id").asLong();
-                student.call("PUT", "/api/v1/wishlist/" + listingId, Map.of(), 200);
-                checkRows(db, studentEmail, ownerEmail);
-            }
-            try (var restarted = new Server(adminEmail, password)) {
-                Client student = new Client(restarted.origin);
-                assertEquals("MySQL", db.getMetaData().getDatabaseProductName());
-                assertTrue(student.call("GET", "/api/v1/health", null, 200).at("/database/connected").asBoolean());
-                student.call("GET", ME, null, 401);
-                JsonNode searchItems = student.call("GET", "/api/v1/equipment?q=" + suffix.substring(0, 8), null, 200).get("items");
-                assertEquals(1, searchItems.size());
-                assertEquals(listingName, searchItems.at("/0/name").asText());
-                student.login(studentEmail, password);
-                assertEquals("Updated Smoke Student", student.call("GET", ME, null, 200).get("fullName").asText());
-                assertEquals(listingId, student.call("GET", "/api/v1/wishlist", null, 200).at("/0/id").asLong());
-                student.call("GET", "/api/v1/admin/verification-requests", null, 403);
-                Client owner = new Client(restarted.origin);
-                owner.login(ownerEmail, password);
-                assertEquals("VERIFIED", owner.call("GET", HISTORY, null, 200).at("/0/status").asText());
-                assertEquals(listingName, owner.call("GET", "/api/v1/owner/equipment", null, 200).at("/0/name").asText());
-                checkRows(db, studentEmail, ownerEmail);
+            try {
+                try (var s = db.createStatement(); var rows = s.executeQuery("SELECT DATABASE(), CURRENT_USER()")) {
+                    assertTrue(rows.next());
+                    assertEquals("protopool", rows.getString(1));
+                    assertEquals("protopool_app@localhost", rows.getString(2));
+                }
+                try (var s = db.createStatement(); var rows = s.executeQuery(Files.readString(Path.of("../database/check-schema.sql")))) {
+                    assertFalse(rows.next(), "MySQL keys, indexes or table settings differ from the Phase 2 baseline");
+                }
+                try (var server = new Server(adminEmail, password)) {
+                    Client student = new Client(server.origin);
+                    assertEquals("MySQL", db.getMetaData().getDatabaseProductName());
+                    assertTrue(student.call("GET", "/api/v1/health", null, 200).at("/database/connected").asBoolean());
+                    assertEquals(12, student.call("GET", "/api/v1/categories", null, 200).size());
+                    student.register(studentEmail, password, "STUDENT");
+                    student.call("PUT", ME, Map.of("fullName", "Updated Smoke Student"), 200);
+                    Client owner = new Client(server.origin);
+                    owner.register(ownerEmail, password, "OWNER");
+                    long verifId = owner.call("POST", HISTORY, Map.of("organizationName", "Smoke Lab", "justificationNotes", "I maintain lab equipment."), 201)
+                            .get("id").asLong();
+                    Client admin = new Client(server.origin);
+                    admin.login(adminEmail, password);
+                    admin.call("POST", "/api/v1/admin/verification-requests/" + verifId + "/approve", Map.of("remarks", "Smoke approved"), 200);
+                    long categoryId = owner.call("GET", "/api/v1/categories", null, 200).at("/0/id").asLong();
+                    listingId = owner.call("POST", "/api/v1/owner/equipment", Map.of(
+                            "name", listingName,
+                            "categoryId", categoryId,
+                            "description", "Smoke test hardware listing for restart persistence.",
+                            "location", "Smoke Lab 101",
+                            "quantity", 2,
+                            "condition", "GOOD",
+                            "dailyRate", 95.00
+                    ), 201).get("id").asLong();
+                    student.call("PUT", "/api/v1/wishlist/" + listingId, Map.of(), 200);
+
+                    JsonNode avail = student.call("GET",
+                            "/api/v1/equipment/" + listingId + "/availability?startDate=" + start + "&endDate=" + end + "&quantity=1",
+                            null, 200);
+                    assertTrue(avail.get("fulfillable").asBoolean());
+                    assertEquals(2, avail.get("availableQuantity").asInt());
+
+                    JsonNode quote = student.call("GET",
+                            "/api/v1/equipment/" + listingId + "/quote?startDate=" + start + "&endDate=" + end + "&quantity=1",
+                            null, 200);
+                    assertEquals(285.00, quote.get("totalEstimatedAmount").asDouble(), 0.01);
+
+                    JsonNode createdBooking = student.call("POST", "/api/v1/bookings", Map.of(
+                            "equipmentId", listingId,
+                            "startDate", start.toString(),
+                            "endDate", end.toString(),
+                            "requestedQuantity", 1,
+                            "purposeNotes", "MySQL smoke booking persistence"
+                    ), 201);
+                    createdBookingId = createdBooking.get("id").asLong();
+                    createdBookingRef = createdBooking.get("bookingReference").asText();
+                    assertEquals("PENDING", createdBooking.get("status").asText());
+                    assertEquals(1, createdBooking.get("items").size());
+
+                    // Duplicate active submission rejected with 409 Conflict
+                    var dupResp = student.send("POST", "/api/v1/bookings", Map.of(
+                            "equipmentId", listingId,
+                            "startDate", start.toString(),
+                            "endDate", end.toString(),
+                            "requestedQuantity", 1
+                    ));
+                    assertEquals(409, dupResp.statusCode());
+
+                    checkRows(db, studentEmail, ownerEmail);
+                }
+                try (var restarted = new Server(adminEmail, password)) {
+                    Client student = new Client(restarted.origin);
+                    assertEquals("MySQL", db.getMetaData().getDatabaseProductName());
+                    assertTrue(student.call("GET", "/api/v1/health", null, 200).at("/database/connected").asBoolean());
+                    student.call("GET", ME, null, 401);
+                    JsonNode searchItems = student.call("GET", "/api/v1/equipment?q=" + suffix.substring(0, 8), null, 200).get("items");
+                    assertEquals(1, searchItems.size());
+                    assertEquals(listingName, searchItems.at("/0/name").asText());
+                    student.login(studentEmail, password);
+                    assertEquals("Updated Smoke Student", student.call("GET", ME, null, 200).get("fullName").asText());
+                    assertEquals(listingId, student.call("GET", "/api/v1/wishlist", null, 200).at("/0/id").asLong());
+                    assertEquals(createdBookingRef, student.call("GET", "/api/v1/bookings/" + createdBookingId, null, 200)
+                            .get("bookingReference").asText());
+                    assertEquals(createdBookingId.longValue(), student.call("GET", "/api/v1/bookings/reference/" + createdBookingRef, null, 200)
+                            .get("id").asLong());
+                    assertEquals(1, student.call("GET", "/api/v1/bookings", null, 200).get("totalElements").asInt());
+                    student.call("GET", "/api/v1/admin/verification-requests", null, 403);
+                    Client owner = new Client(restarted.origin);
+                    owner.login(ownerEmail, password);
+                    assertEquals("VERIFIED", owner.call("GET", HISTORY, null, 200).at("/0/status").asText());
+                    assertEquals(listingName, owner.call("GET", "/api/v1/owner/equipment", null, 200).at("/0/name").asText());
+                    assertEquals(1, owner.call("GET", "/api/v1/owner/bookings", null, 200).get("totalElements").asInt());
+                    assertEquals(1, owner.call("GET", "/api/v1/owner/bookings/summary", null, 200).get("pendingCount").asLong());
+                    checkRows(db, studentEmail, ownerEmail);
+                }
+            } finally {
+                if (createdBookingId != null) {
+                    try (var delItems = db.prepareStatement("DELETE FROM booking_items WHERE booking_id = ?")) {
+                        delItems.setLong(1, createdBookingId);
+                        delItems.executeUpdate();
+                    }
+                    try (var delBooking = db.prepareStatement("DELETE FROM bookings WHERE id = ?")) {
+                        delBooking.setLong(1, createdBookingId);
+                        delBooking.executeUpdate();
+                    }
+                }
             }
         }
     }

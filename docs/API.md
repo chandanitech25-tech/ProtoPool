@@ -97,3 +97,24 @@ All endpoints require an authenticated, `ACTIVE`, admin-`VERIFIED` `OWNER` or `C
 | `POST` | `/api/v1/owner/maintenance/{id}/retire` | Retire unrepairable unit (`RETIRED`), move stock to `RETIRED` |
 | `POST` | `/api/v1/owner/maintenance/{id}/cancel` | Cancel eligible `OPEN` request (`CANCELLED`) & restore exact `sourceStatus` |
 | `GET` | `/api/v1/owner/maintenance/export` | Stream filtered maintenance records CSV (`?status=&equipmentId=&q=`) |
+
+## 8. Read-Only Booking Availability & Rental Quotation (Phase 5A)
+
+Detailed lifecycle & sweep-line documentation: [BOOKING_ARCHITECTURE.md](BOOKING_ARCHITECTURE.md).
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `GET` | `/api/v1/equipment/{id}/availability` | Public (active) / Owner (own inactive) | Computes date-based availability (`startDate` inclusive, `endDate` exclusive, `quantity`) using healthy physical stock (`available+reserved+issued`) minus `O(n log n)` sweep-line peak confirmed/issued demand |
+| `GET` | `/api/v1/equipment/{id}/quote` | Public (active) / Owner (own inactive) | Computes authoritative server-side `INR` rental subtotal (`dailyRate * rentalDays * qty`), refundable deposit, and total estimated amount without mutating state or exposing PII |
+
+## 9. Rental Booking Creation, Retrieval & Owner Queue (Phase 5B)
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `POST` | `/api/v1/bookings` | Active `STUDENT` | Atomically creates `PENDING` `Booking` + `BookingItem`, server-side monetary snapshots (`INR`), unique immutable `PP-YYYYMMDD-XXXXXXXX` reference, active duplicate/concurrency lock protection (`409` on duplicate/insufficient capacity); keeps `EquipmentInventory` unchanged |
+| `GET` | `/api/v1/bookings` | Active `STUDENT` | Lists caller's own bookings with optional `?status=&startDateFrom=&endDateTo=&q=&sort=newest\|startDateAsc\|startDateDesc&page=0&size=12` |
+| `GET` | `/api/v1/bookings/{id}` | Booking `student` or verified `owner` | Fetches full booking detail with line items (`404` for unrelated users) |
+| `GET` | `/api/v1/bookings/reference/{bookingReference}` | Booking `student` or verified `owner` | Fetches full booking detail by unique `bookingReference` (`404` for unrelated users) |
+| `GET` | `/api/v1/owner/bookings` | Verified `OWNER` / `CLUB_ADMIN` | Lists owner's incoming bookings with `?status=&equipmentId=&startDateFrom=&endDateTo=&q=&sort=&page=0&size=12` |
+| `GET` | `/api/v1/owner/bookings/summary` | Verified `OWNER` / `CLUB_ADMIN` | Returns status counts (`PENDING`, `CONFIRMED`, `ISSUED`, `RETURNED`, `CANCELLED`, `REJECTED`, `EXPIRED`) and `INR` pending/active totals |
+

@@ -81,6 +81,10 @@ public class EquipmentListing {
     public int getQuantity() { return quantity; }
     public Condition getCondition() { return condition; }
     public Status getStatus() { return status; }
+    public BigDecimal getDailyRate() { return dailyRate; }
+    public BigDecimal getDeposit() { return deposit; }
+    public BigDecimal getReplacementCost() { return replacementCost; }
+    public String getImageKey() { return imageKey; }
     public long getVersion() { return version; }
 
     public void syncAvailableStock(int availableQuantity) {
