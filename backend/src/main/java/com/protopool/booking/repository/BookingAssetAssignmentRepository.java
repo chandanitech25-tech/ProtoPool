@@ -38,6 +38,14 @@ public interface BookingAssetAssignmentRepository extends JpaRepository<BookingA
     @Query("""
             SELECT a FROM BookingAssetAssignment a
             WHERE a.booking.owner.id = :ownerId
+            ORDER BY a.assignedAt DESC, a.id DESC
+            """)
+    List<BookingAssetAssignment> findAllByOwnerIdOrderByAssignedAtDescIdDesc(@Param("ownerId") Long ownerId);
+
+    @EntityGraph(attributePaths = {"booking", "booking.student", "asset", "equipment"})
+    @Query("""
+            SELECT a FROM BookingAssetAssignment a
+            WHERE a.booking.owner.id = :ownerId
               AND a.returnedAt IS NULL
             ORDER BY a.booking.endDate ASC, a.id ASC
             """)

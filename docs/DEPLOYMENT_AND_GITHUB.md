@@ -122,3 +122,33 @@ Vercel's build detector looks for `Dockerfile.vercel` (or `Containerfile.vercel`
 - **In-Process `@Scheduled` Jobs (`LIMITATION`):** `BookingExpiryScheduler` and `WaitlistScheduler` run inside the container only while warm. Vercel Container Functions scale to zero after 5 minutes idle in Production (30s Preview), so unattended background expiry/waitlist sweeps stop when idle; run an always-on host/worker (e.g., VPS/Render/Railway or external scheduler calling admin reconciliation) if strict 60-second background sweeps while idle are required.
 - **Uploaded Equipment Images (`LIMITATION`):** `LocalListingImages` stores uploaded photos in `/tmp/protopool-images`, which is **ephemeral** per container instance and lost upon scale-to-zero, redeploy, or across concurrent replicas. Built-in sample assets (`/assets/samples/*.webp`) persist inside the JAR, while persistent user-uploaded photos require external object storage (e.g., Vercel Blob/S3). Vercel also caps HTTP request bodies at **4.5 MB** (`413` for larger multipart uploads).
 
+---
+
+## 7. Deploying on Render Free Web Service (512 MB Docker)
+
+ProtoPool includes [render.yaml](../render.yaml) and memory-bounded `JAVA_OPTS` in [Dockerfile](../Dockerfile) specifically tuned for Render's **512 MB RAM Free Web Service**:
+1. **Why earlier container defaults risked OOM on 512 MB:** `-XX:MaxRAMPercentage=75.0` (~384 MB heap) plus Metaspace, thread stacks, and an optional Python Pandas/NumPy child process could exceed Render Free's 512 MB limit.
+2. **Fixes Applied:**
+   - [Dockerfile](../Dockerfile) now configures `JAVA_OPTS` with `-XX:+UseSerialGC -XX:MaxRAMPercentage=45.0 -XX:MaxMetaspaceSize=96m -Xss512k -XX:ReservedCodeCacheSize=48m -XX:TieredStopAtLevel=1` (overridable on higher-memory plans).
+   - [render.yaml](../render.yaml) uses `runtime: docker`, `plan: free`, `healthCheckPath: /api/v1/health`, `DB_POOL_MAX=4`, and `PROTOPOOL_ANALYTICS_PYTHON_ENABLED=false` (so `OwnerAnalyticsService` uses its deterministic built-in Java engine without spawning a ~100 MB Python Pandas subprocess inside 512 MB RAM).
+3. **Render Dashboard Setup:**
+   - Connect the GitHub repo as a **Blueprint** (`render.yaml`) or **Web Service -> Docker** (`Dockerfile`).
+   - Supply external TLS-enabled MySQL 8+ credentials (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`), a strong `JWT_SECRET` (`>= 32` bytes), and exact `CORS_ALLOWED_ORIGINS` (`https://<your-service>.onrender.com`).
+   - Pre-apply `database/schema.sql` and `database/migrations/V003`–`V007` to the external MySQL database (`ddl-auto=validate` is enforced in production).
+4. **Render Free Plan Limitations (Honest Assessment):**
+   - **Cold Starts / Spin-Down:** Render Free web services spin down after 15 minutes of inactivity (~30–60s cold boot on first request, plus stopped `@Scheduled` expiry/waitlist background sweeps while asleep until traffic resumes).
+   - **Ephemeral Disk:** Without a paid Render Persistent Disk, uploaded equipment photos in `/tmp/protopool-images` reset on redeploy/restart (built-in sample `.webp` images live inside the JAR and always work).
+   - **External Managed MySQL Required:** Render has no built-in managed MySQL on free tier; use an external managed MySQL 8+ provider with TLS (`sslMode=REQUIRED`).
+
+---
+
+## 8. Diagnosing Common Deployment Errors (Verified Root Causes)
+
+| Platform / Issue | Actual Root Cause | Resolution |
+|---|---|---|
+| **Vercel (`PYTHON_ENTRYPOINT_NOT_FOUND`)** | Root lacked `Dockerfile.vercel`, causing Vercel to auto-detect `analytics/requirements.txt` as a Python app instead of Java 25 Spring Boot | Added [Dockerfile.vercel](../Dockerfile.vercel) with `EXPOSE 80` and `PORT=80` |
+| **Railway (`Free plan resource provision limit exceeded`)** | Hosting account/trial resource quota exhausted (platform billing/plan quota, not an application bug) | Upgrade Railway plan or deploy via Docker to Render/VPS |
+| **Cloudflare (`Unauthorized — Tunnel not found`)** | External `cloudflared` daemon lacked valid tunnel credentials/account token (operational tunnel config, not an application bug) | Recreate/authenticate tunnel in Cloudflare Zero Trust Dashboard or skip tunnel when using direct TLS PaaS |
+| **Local Launch (`Port 8090 already in use`)** | Another local process was already listening on `:8090` | Stop the conflicting PID (`lsof -i :8090`) or start with `--server.port=8081` |
+
+

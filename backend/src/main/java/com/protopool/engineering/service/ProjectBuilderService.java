@@ -530,7 +530,9 @@ public class ProjectBuilderService {
 
         for (EquipmentListing listing : allActive) {
             int stock = stockMap.getOrDefault(listing.getId(), listing.getQuantity());
-            if (stock < qty) continue;
+            if ((startDate == null || endDate == null) && stock < qty) {
+                continue;
+            }
 
             int score = 0;
             String catLower = listing.getCategory().getName().toLowerCase(Locale.ROOT);

@@ -351,6 +351,63 @@ class EngineeringAndAnalyticsIntegrationTest {
         assertThat(csvRes.getResponse().getContentAsString()).contains("'=CMD_INJECT_Rig");
     }
 
+    @Test
+    void budgetOptimizerAndBuilderRespectFutureDatesOnIssuedStockAndLargeBudgets() throws Exception {
+        User owner = createUser("Future Owner", Role.OWNER, VerificationStatus.VERIFIED);
+        User student = createUser("Future Student", Role.STUDENT, VerificationStatus.VERIFIED);
+        Long mcuCat = categoryId("Microcontrollers");
+
+        long eqId = createEquipment(owner, mcuCat, "Arduino Future Uno R3", "75.00", "250.00", 1);
+        var asset = inventoryService.registerAsset(eqId, owner.getEmail(),
+                new RegisterAssetRequest("FUT-ASSET-01", "SN-FUT-01", Condition.GOOD,
+                        "Issued today, free next week", true, InventoryStatus.AVAILABLE, "Init future asset"));
+
+        LocalDate today = LocalDate.now(IST);
+        long bId = createAndApproveBooking(owner, student, eqId, today, today.plusDays(3), 1);
+        MvcResult tokRes = mvc.perform(post("/api/v1/bookings/{id}/pickup-token", bId)
+                        .with(csrf()).header(AUTHORIZATION, bearer(student)))
+                .andExpect(status().isOk())
+                .andReturn();
+        String pickupToken = json.readTree(tokRes.getResponse().getContentAsString()).at("/data/token").asText();
+        mvc.perform(post("/api/v1/owner/bookings/{id}/issue", bId)
+                        .with(csrf()).header(AUTHORIZATION, bearer(owner))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(new IssueBookingRequest(pickupToken, List.of(asset.id()), "Checked out now", null))))
+                .andExpect(status().isOk());
+
+        LocalDate futureStart = today.plusDays(10);
+        LocalDate futureEnd = today.plusDays(12);
+
+        // Large budget (> Integer.MAX_VALUE) must not overflow, and currently-issued stock must remain selectable for free future dates.
+        BudgetOptimizeRequest largeFutureReq = new BudgetOptimizeRequest(
+                new BigDecimal("3000000000.00"),
+                null,
+                futureStart,
+                futureEnd,
+                false,
+                List.of(new OptimizerSlotInput("Primary Controller", "Microcontrollers", "Arduino", 1, true, 90, List.of(eqId)))
+        );
+        mvc.perform(post("/api/v1/projects/optimize")
+                        .with(csrf()).header(AUTHORIZATION, bearer(student))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(largeFutureReq)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.infeasibleRequiredBudget").value(false))
+                .andExpect(jsonPath("$.data.dpOptimalResult.slotsCoveredCount").value(1));
+
+        // Smart Project Builder must likewise include the unit for future dates rather than filtering it on current stock == 0.
+        MvcResult genRes = mvc.perform(post("/api/v1/projects/generate")
+                        .with(csrf()).header(AUTHORIZATION, bearer(student))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(new ProjectGenerateRequest(
+                                "AUTONOMOUS_ROVER", "Future Rover", null, "Next-week lab test",
+                                new BigDecimal("5000.00"), null, futureStart, futureEnd, false, null))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String genBody = genRes.getResponse().getContentAsString();
+        assertThat(genBody).contains("Arduino Future Uno R3");
+    }
+
     private long createAndApproveBooking(User owner, User student, long eqId, LocalDate s, LocalDate e, int qty) throws Exception {
         MvcResult res = mvc.perform(post("/api/v1/bookings")
                         .with(csrf()).header(AUTHORIZATION, bearer(student))

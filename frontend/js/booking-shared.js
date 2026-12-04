@@ -98,19 +98,31 @@ export function statusPill(status) {
     return make("span", label, cls);
 }
 
+export function resolveEquipmentImageUrl(equipmentId, imageKey) {
+    if (!imageKey) return FALLBACK_IMAGE;
+    const raw = String(imageKey).trim();
+    if (!raw) return FALLBACK_IMAGE;
+    if (raw.startsWith("sample-")) {
+        return `/assets/samples/${encodeURIComponent(raw.slice(7))}.webp`;
+    }
+    if (raw.startsWith("/") || raw.startsWith("http://") || raw.startsWith("https://")) {
+        return raw;
+    }
+    return `/api/v1/equipment/${encodeURIComponent(equipmentId)}/image`;
+}
+
 export function renderEquipmentImage(container, equipmentId, name, imageKey) {
     const img = make("img");
-    img.alt = `${name} photo`;
+    const src = resolveEquipmentImageUrl(equipmentId, imageKey);
+    const isFallback = src === FALLBACK_IMAGE;
+    img.alt = isFallback ? `${name} illustration` : `${name} photo`;
     img.loading = "lazy";
-    if (imageKey) {
-        img.src = `/api/v1/equipment/${encodeURIComponent(equipmentId)}/image`;
+    img.src = src;
+    if (!isFallback) {
         img.addEventListener("error", () => {
             img.src = FALLBACK_IMAGE;
             img.alt = `${name} illustration`;
         }, {once: true});
-    } else {
-        img.src = FALLBACK_IMAGE;
-        img.alt = `${name} illustration`;
     }
     container.replaceChildren(img);
 }

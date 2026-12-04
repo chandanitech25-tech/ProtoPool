@@ -126,7 +126,10 @@ public class BudgetOptimizerService {
         boolean infeasibleRequired = missingRequiredCandidate || minRequiredCost.compareTo(budgetInr) > 0;
 
         int stepInr = computeDiscretizationStep(budgetInr);
-        int capacityUnits = Math.max(0, budgetInr.divide(BigDecimal.valueOf(stepInr), 0, RoundingMode.FLOOR).intValue());
+        int capacityUnits = (int) Math.max(0L, Math.min(
+                MAX_DP_STATES,
+                budgetInr.divide(BigDecimal.valueOf(stepInr), 0, RoundingMode.FLOOR).longValue()
+        ));
 
         long dpStartNs = System.nanoTime();
         OptimizerAlgorithmResult dpResult = runMultipleChoiceKnapsackDp(
@@ -380,7 +383,9 @@ public class BudgetOptimizerService {
         List<CandidateOption> matched = new ArrayList<>();
         for (EquipmentListing listing : allActive) {
             int stock = stockMap.getOrDefault(listing.getId(), listing.getQuantity());
-            if (stock < qty) continue;
+            if ((startDate == null || endDate == null) && stock < qty) {
+                continue;
+            }
 
             int score = 0;
             StringBuilder reason = new StringBuilder();
@@ -500,13 +505,15 @@ public class BudgetOptimizerService {
     }
 
     private int computeDiscretizationStep(BigDecimal budgetInr) {
-        int raw = budgetInr.setScale(0, RoundingMode.CEILING).intValue();
+        long raw = budgetInr.setScale(0, RoundingMode.CEILING).longValue();
         if (raw <= MAX_DP_STATES) return 1;
-        return Math.max(10, (int) Math.ceil((double) raw / MAX_DP_STATES));
+        long step = (long) Math.ceil((double) raw / MAX_DP_STATES);
+        return (int) Math.min(Integer.MAX_VALUE, Math.max(10L, step));
     }
 
     private int toCostUnits(BigDecimal cost, int stepInr) {
-        return cost.divide(BigDecimal.valueOf(stepInr), 0, RoundingMode.CEILING).intValue();
+        long units = cost.divide(BigDecimal.valueOf(stepInr), 0, RoundingMode.CEILING).longValue();
+        return (int) Math.min(Integer.MAX_VALUE, Math.max(0L, units));
     }
 
     private int computeEffectiveReward(SlotCandidateGroup group, boolean relaxRequiredBonus) {

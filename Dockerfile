@@ -21,7 +21,9 @@ EXPOSE 8080
 ENV SERVER_ADDRESS=0.0.0.0 \
     SERVER_PORT=8080 \
     SPRING_PROFILES_ACTIVE=mysql \
+    JAVA_OPTS="-XX:+UseContainerSupport -XX:+UseSerialGC -XX:MaxRAMPercentage=45.0 -XX:MaxMetaspaceSize=96m -Xss512k -XX:ReservedCodeCacheSize=48m -XX:TieredStopAtLevel=1 -Djava.security.egd=file:/dev/./urandom" \
+    PROTOPOOL_UPLOAD_DIRECTORY=/home/protopool/.protopool/equipment-images \
     PROTOPOOL_ANALYTICS_PYTHON_ENABLED=true \
     PROTOPOOL_ANALYTICS_PYTHON_BIN=/usr/bin/python3 \
     PROTOPOOL_ANALYTICS_SCRIPT_PATH=/app/analytics/protopool_analytics.py
-ENTRYPOINT ["sh", "-c", "exec java -XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -jar /app/protopool.jar --server.address=${SERVER_ADDRESS:-0.0.0.0} --server.port=${PORT:-${SERVER_PORT:-8080}}"]
+ENTRYPOINT ["sh", "-c", "exec java ${JAVA_OPTS} -jar /app/protopool.jar --server.address=${SERVER_ADDRESS:-0.0.0.0} --server.port=${PORT:-${SERVER_PORT:-8080}}"]

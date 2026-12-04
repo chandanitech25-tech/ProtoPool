@@ -103,7 +103,12 @@ public class OwnerTrackingService {
         List<InventorySnapshot> inventories = inventoryService.listOwnerInventories(ownerEmail, null, false);
         List<EquipmentAsset> assets = assetRepository.findByEquipmentOwnerIdOrderByEquipmentIdDescIdAsc(owner.getId());
         List<Booking> bookings = bookingRepository.findAllByOwnerIdOrderByRequestedAtDescIdDesc(owner.getId());
-        List<BookingAssetAssignment> activeAssignments = assignmentRepository.findActiveByOwnerId(owner.getId());
+        List<BookingAssetAssignment> ownerAssignments = assignmentRepository.findAllByOwnerIdOrderByAssignedAtDescIdDesc(owner.getId());
+        List<BookingAssetAssignment> activeAssignments = ownerAssignments.stream()
+                .filter(a -> a.getReturnedAt() == null)
+                .toList();
+        Map<Long, List<BookingAssetAssignment>> assignmentsByAsset = ownerAssignments.stream()
+                .collect(Collectors.groupingBy(a -> a.getAsset().getId()));
         List<MaintenanceRecord> maintRecords = maintenanceRepository.findAllDetailedByOwnerId(owner.getId());
 
         Map<Long, List<BookingAssetAssignment>> activeByBooking = activeAssignments.stream()
@@ -221,7 +226,7 @@ public class OwnerTrackingService {
             Booking activeBooking = active != null ? active.getBooking() : null;
             boolean assetOverdue = activeBooking != null && activeBooking.getEndDate().isBefore(today);
 
-            List<BookingAssetAssignment> hist = assignmentRepository.findByAssetIdOrderByAssignedAtDescIdDesc(asset.getId());
+            List<BookingAssetAssignment> hist = assignmentsByAsset.getOrDefault(asset.getId(), List.of());
             int completedCount = (int) hist.stream().filter(h -> h.getReturnedAt() != null).count();
             long rentedDays = hist.stream()
                     .mapToLong(h -> h.getBooking().getRentalDays())
