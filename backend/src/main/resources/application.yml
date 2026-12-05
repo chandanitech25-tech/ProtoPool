@@ -48,6 +48,7 @@ protopool:
     scheduler-enabled: ${PROTOPOOL_WAITLIST_SCHEDULER_ENABLED:true}
   seed:
     demo-equipment: ${PROTOPOOL_SEED_DEMO_EQUIPMENT:false}
+    demo-workspace: ${PROTOPOOL_SEED_DEMO_WORKSPACE:false}
   analytics:
     python-enabled: ${PROTOPOOL_ANALYTICS_PYTHON_ENABLED:true}
     python-bin: ${PROTOPOOL_ANALYTICS_PYTHON_BIN:/usr/bin/python3}

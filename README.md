@@ -42,28 +42,38 @@ ProtoPool/
 │       ├── V006__equipment_custody_and_qr.sql    # Additive Phase 5G QR tokens, asset assignments, inspections & custody log
 │       └── V007__engineering_suite_and_specs.sql # Additive Phase 6 COA specs, saved project plans & plan BOM items
 ├── docs/
-│   ├── API.md                # REST API reference (Phases 1-5G)
+│   ├── API.md                # REST API reference (Phases 1–7)
 │   ├── ARCHITECTURE.md       # Modular monolith architecture & locking hierarchy
 │   ├── CONCURRENCY_AND_DSA.md# Phase 4C multithreading, InnoDB locking & Big-O guide
-│   ├── DATABASE_SCHEMA.md    # ER diagram, 17-table MySQL guide & admin bootstrap
+│   ├── DATABASE_SCHEMA.md    # ER diagram, 20-table MySQL guide & admin bootstrap
+│   ├── DEPLOYMENT_AND_GITHUB.md # Render 512 MB Docker, Vercel Container, & safe GitHub guide
+│   ├── FINAL_QA_REPORT.md    # Final bug audit, test results, security & deployment report
 │   ├── INVENTORY_UI_AND_ACADEMIC_GUIDE.md # Phase 4E SaaS UI, XSS/CSV safety & viva notes
 │   ├── MAINTENANCE.md        # Phase 4D repair lifecycle, INR cost & anti-bypass rules
 │   ├── OWNER_BOOKING_UI.md   # Phase 5F owner booking, calendar, conflict & waitlist UI guide
 │   ├── QR_AND_CUSTODY_ARCHITECTURE.md     # Phase 5G QR token security, custody & inspection guide
 │   ├── REQUIREMENTS.md       # Functional & non-functional requirements
-│   ├── ROADMAP.md            # Delivery plan (Phases 1-5G done, 5H+ upcoming)
+│   ├── ROADMAP.md            # Delivery plan (Phases 1–8 completed + Future Scope)
 │   ├── STUDENT_BOOKING_UI.md # Phase 5E student booking, availability & waitlist UI guide
 │   └── VIVA_GUIDE.md         # Academic concepts & viva Q&A
+├── Dockerfile                # Multi-stage JDK 25 -> JRE 25 + Python container (512 MB tuned)
+├── Dockerfile.vercel         # Multi-stage Vercel Container Function Dockerfile (PORT=80)
+├── render.yaml               # Render Free Web Service Blueprint (Docker, /api/v1/health)
 ├── frontend/
 │   ├── index.html            # Customer-facing robotics marketplace homepage
 │   ├── marketplace.html      # Search, multi-filter, sort & pagination catalog
 │   ├── equipment.html        # Listing details, live IST availability checker, quote & booking/waitlist
+│   ├── project-builder.html  # Smart Project Builder (templates, custom BOM, rent-vs-buy, saved plans)
+│   ├── budget-optimizer.html # DSA Multiple-Choice 0-1 Knapsack DP vs Greedy optimizer
+│   ├── compatibility-checker.html # Rule-based COA hardware compatibility analyzer
 │   ├── my-bookings.html      # Student rental bookings, QR pickup/return display, filters & cancellation modal
 │   ├── my-waitlist.html      # Student FIFO waitlist queue, deadlines & conversion
 │   ├── notifications.html    # Student waitlist availability alerts & booking updates
 │   ├── owner-bookings.html   # Verified owner booking approvals, rejections, IST calendar & conflicts
 │   ├── owner-handover.html   # Verified owner QR scanner, physical issue, return inspection & overdue tracking
 │   ├── owner-waitlist.html   # Verified owner read-only FIFO waitlist demand & breakdown
+│   ├── asset-tracking.html   # Unified fleet asset custody holds, overdue tracking & timeline
+│   ├── analytics.html        # Owner revenue vs deposits summary, Pandas/NumPy forecasting & CSV export
 │   ├── my-equipment.html     # Verified owner & club equipment CRUD
 │   ├── inventory.html        # SaaS inventory dashboard (overview, stock, assets, timeline, CSV exports)
 │   ├── maintenance.html      # Maintenance center (requests, repair lifecycle, INR spend & CSV export)
@@ -75,8 +85,8 @@ ProtoPool/
 │   ├── verification.html     # Owner & club verification workflow
 │   ├── diagnostics.html      # Admin-only backend health console
 │   ├── assets/               # Robotics hero, fallback & 9 illustrative sample WebPs
-│   ├── css/                  # styles.css, workspace.css, catalog.css, owner-equipment.css, inventory-workspace.css, booking.css
-│   └── js/                   # ES modules: api.js, auth.js, main.js, catalog.js, workspace.js, owner-shell.js, inventory.js, maintenance.js, csv-export.js, booking-shared.js, booking-panel.js, my-bookings.js, my-waitlist.js, notifications.js, owner-bookings.js, owner-handover.js, owner-waitlist.js
+│   ├── css/                  # styles.css, workspace.css, catalog.css, owner-equipment.css, inventory-workspace.css, booking.css, engineering.css
+│   └── js/                   # ES modules for auth, workspace, catalog, inventory, maintenance, booking/QR, project builder, optimizer, COA, tracking & analytics
 └── backend/
     ├── mvnw                  # Maven Wrapper (auto-selects Java 25 on macOS)
     ├── mvnw.cmd
@@ -89,7 +99,11 @@ ProtoPool/
         │   ├── auth/         # Registration, login, throttling, JWT & AdminBootstrapRunner
         │   ├── user/         # Profiles, verification requests & admin approval queue
         │   ├── equipment/    # Categories, marketplace browse, owner CRUD, LocalListingImages, DemoEquipmentSeeder, DemoWorkspaceSeeder
-        │   └── inventory/    # Authoritative inventory, serialized assets, movements, MaintenanceService, CsvExportService
+        │   ├── inventory/    # Authoritative inventory, serialized assets, movements, MaintenanceService, CsvExportService
+        │   ├── booking/      # Sweep-line availability, quotations, bookings, FIFO waitlist & QR custody handover
+        │   ├── engineering/  # Smart Project Builder, SlotMatchingSupport, Knapsack DP/Greedy Optimizer & COA CompatibilityService
+        │   ├── tracking/     # Unified fleet custody holds & per-asset forensic timeline
+        │   └── analytics/    # Owner revenue/deposit metrics, Pandas/NumPy forecast bridge & CSV export
         ├── main/resources/
         │   ├── application.yml
         │   ├── application-dev.yml
@@ -133,14 +147,17 @@ cd backend
 
 Both demo seeders are disabled in normal runs and never embed passwords in source code:
 
-1. **Marketplace Demo Catalog (`protopool.seed.demo-equipment=true`):** populates 9 clearly labelled robotics/IoT listings (`sample = true`) with COA electrical specs under `demo-robotics-club@protopool.local`.
+1. **Marketplace Demo Catalog (`protopool.seed.demo-equipment=true`):** populates 21 clearly labelled robotics/IoT/electronics listings (`sample = true`) with COA electrical specs across categories under the verified demo club admin account (`demo-robotics-club@protopool.local`, using `PROTOPOOL_DEMO_PASSWORD` if supplied in env, or a random secret otherwise).
 2. **Full Isolated Showcase (`protopool.seed.demo-workspace=true`):** populates isolated demo student (`demo-student@protopool.local`) and verified owner (`demo-owner@protopool.local`), 3 sample listings with COA specs, serialized assets, low-stock alerts, maintenance tickets (`OPEN`, `IN_PROGRESS`, `COMPLETED`), movement history, 5 multi-week bookings (`RETURNED` + `CONFIRMED`) + 1 waitlist entry for live analytics forecasting, and 1 saved Student Project Plan (using `PROTOPOOL_DEMO_PASSWORD` if supplied privately in your shell, or random ephemeral passwords otherwise).
 
 ```bash
 cd backend
-# Isolated showcase in in-memory H2 dev mode (pass temporary demo password via env only if interactive demo login is needed)
-PROTOPOOL_DEMO_PASSWORD='<your-local-demo-pass>' ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev \
-  -Dspring-boot.run.arguments="--protopool.seed.demo-equipment=true --protopool.seed.demo-workspace=true"
+# Isolated investor showcase on http://127.0.0.1:8090 in in-memory H2 dev mode (zero impact on MySQL production records)
+PROTOPOOL_DEMO_PASSWORD='<your-local-demo-pass>' \
+PROTOPOOL_ADMIN_EMAIL='demo-admin@protopool.local' \
+PROTOPOOL_ADMIN_PASSWORD='<your-local-admin-pass>' \
+./mvnw spring-boot:run -Dspring-boot.run.profiles=dev \
+  -Dspring-boot.run.arguments="--server.address=127.0.0.1 --server.port=8090 --protopool.seed.demo-equipment=true --protopool.seed.demo-workspace=true"
 ```
 
 ### 4. Platform Admin Bootstrap & MySQL Persistence
@@ -167,8 +184,18 @@ For MySQL provisioning, `.env` creation, Phase 3 & Phase 4 migrations (`V003`, `
 
 ---
 
+## Feature Completion Checklist & Future Scope
+
+- **Completed MVP (Phases 1–8):** Identity, JWT/CSRF & MySQL baseline; Equipment Marketplace & Wishlist; Authoritative Inventory, Serialized Assets & Maintenance Lifecycle; Rental Bookings, IST Calendar, FIFO Waitlist & ZXing QR Custody Inspection; Smart Project Builder, Multiple-Choice 0-1 Knapsack DP vs Greedy Optimizer & COA Hardware Compatibility Checker; Unified Asset Tracking; Python Pandas/NumPy Owner Analytics & Demand Forecasting; Final QA, shared-cookie session safety & Render/Vercel container readiness.
+- **Explicit Future Scope (Not Simulated):** Live payment gateway settlement (UPI/Razorpay/Stripe), automated deposit refund disbursement, hardware damage insurance underwriting, and persistent cloud object storage (S3/Blob) for owner-uploaded listing photos.
+
+---
+
 ## Documentation Index
 
+- [Deployment & GitHub Guide](docs/DEPLOYMENT_AND_GITHUB.md)
+- [Final QA Report](docs/FINAL_QA_REPORT.md)
+- [Roadmap](docs/ROADMAP.md)
 - [REST API Reference](docs/API.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Concurrency & DSA Analysis](docs/CONCURRENCY_AND_DSA.md)

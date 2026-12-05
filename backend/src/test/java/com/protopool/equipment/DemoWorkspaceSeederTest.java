@@ -46,6 +46,12 @@ class DemoWorkspaceSeederTest {
 
         var ownerListings = listings.findByOwnerIdOrderByIdDesc(owner.getId());
         assertThat(ownerListings).hasSize(3).allMatch(l -> l.sample);
+        assertThat(ownerListings).extracting(l -> l.name, l -> l.category.getName())
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.groups.Tuple.tuple("Demo Digital Storage Oscilloscope", "Laboratory Equipment"),
+                        org.assertj.core.groups.Tuple.tuple("Demo 360 LiDAR Scanner Kit", "Sensors"),
+                        org.assertj.core.groups.Tuple.tuple("Demo ESP32 Telemetry Node Pack", "IoT Modules")
+                );
         assertThat(inventoryRepository.findAllByOwnerId(owner.getId())).hasSize(3);
         assertThat(inventoryRepository.findLowStockByOwnerId(owner.getId())).isNotEmpty();
 

@@ -524,7 +524,6 @@ public class ProjectBuilderService {
             if (t.length() >= 3) keywords.add(t);
         }
 
-        String preferredCategory = slot.preferredCategory() != null ? slot.preferredCategory().toLowerCase(Locale.ROOT) : "";
         record ScoredMatch(MatchedEquipmentOption option, int score) {}
         List<ScoredMatch> scored = new ArrayList<>();
 
@@ -534,22 +533,12 @@ public class ProjectBuilderService {
                 continue;
             }
 
-            int score = 0;
-            String catLower = listing.getCategory().getName().toLowerCase(Locale.ROOT);
-            if (!preferredCategory.isBlank() && catLower.contains(preferredCategory)) {
-                score += 45;
-            }
-            String text = (listing.getName() + " " + (listing.getBrand() != null ? listing.getBrand() : "")
-                    + " " + (listing.getModel() != null ? listing.getModel() : "")
-                    + " " + listing.getDescription()).toLowerCase(Locale.ROOT);
-            int kwHits = 0;
-            for (String kw : keywords) {
-                if (text.contains(kw)) {
-                    kwHits++;
-                }
-            }
-            score += Math.min(60, kwHits * 20);
-            if (score < 20) continue;
+            CoaSpecView coa = coaMap.get(listing.getId());
+            SlotMatchingSupport.MatchEvaluation eval = SlotMatchingSupport.evaluate(
+                    slot.slotName(), slot.preferredCategory(), keywords, listing, coa
+            );
+            if (!eval.eligible()) continue;
+            int score = eval.score();
 
             Boolean dateAvail = null;
             if (startDate != null && endDate != null) {
@@ -568,9 +557,8 @@ public class ProjectBuilderService {
                     .setScale(2, RoundingMode.HALF_UP);
             BigDecimal depositUnit = listing.getDeposit() != null ? listing.getDeposit().setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO;
             BigDecimal withDeposit = subtotal.add(depositUnit.multiply(BigDecimal.valueOf(qty))).setScale(2, RoundingMode.HALF_UP);
-            CoaSpecView coa = coaMap.get(listing.getId());
 
-            String reason = (score >= 60 ? "Strong category + keyword match" : "Catalog category/keyword match")
+            String reason = eval.reason()
                     + (Boolean.TRUE.equals(dateAvail) ? " · Available on selected dates"
                     : Boolean.FALSE.equals(dateAvail) ? " · Unavailable on selected dates (waitlist/alt needed)" : "");
 

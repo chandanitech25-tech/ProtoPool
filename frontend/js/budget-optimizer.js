@@ -49,19 +49,26 @@ function addSlotRow(slot = {}) {
     $("#opt-slots").append(row);
 }
 
-function renderAlgoCard(container, res, isOptimal) {
+function renderAlgoCard(container, res, isOptimal, includeDeposits) {
     container.replaceChildren();
     const head = el("div", null, "booking-panel-head");
     head.append(
         el("h2", res.algorithmLabel),
         el("span", `${res.executionTimeMicros} µs`, isOptimal ? "tag live" : "tz-chip")
     );
+    const totalUpfront = res.totalUpfrontCostInr != null
+        ? Number(res.totalUpfrontCostInr)
+        : Number(res.totalRentalCostInr || 0) + Number(res.totalDepositCostInr || 0);
+    const budgetCapNote = includeDeposits ? "rental + deposit" : "rental only";
+
     const stats = el("div", null, "compare-highlight");
     [
         ["Total Utility", `${res.totalUtilityScore}`, isOptimal ? "accent" : ""],
         ["Slots Covered", `${res.slotsCoveredCount} (Req ${res.allRequiredCovered ? "All" : res.requiredSlotsCoveredCount})`, ""],
         ["Rental Cost", inr.format(res.totalRentalCostInr || 0), ""],
-        ["Budget Remaining", inr.format(res.remainingBudgetInr || 0), ""]
+        ["Refundable Deposit", inr.format(res.totalDepositCostInr || 0), ""],
+        ["Total Upfront Cost", inr.format(totalUpfront), ""],
+        [`Budget Remaining (${budgetCapNote})`, `${inr.format(res.remainingBudgetInr || 0)} (Used: ${inr.format(res.totalBudgetUsedInr || 0)})`, ""]
     ].forEach(([l, v, c]) => {
         const box = el("article", null, `metric-box ${c}`.trim());
         box.append(el("span", l, "label"), el("strong", v, "val"));
@@ -74,7 +81,10 @@ function renderAlgoCard(container, res, isOptimal) {
     } else {
         for (const item of res.selectedItems) {
             const li = el("li");
-            const a = el("a", `${item.slotName}: ${item.equipmentName} (x${item.quantity}) — ${inr.format(item.rentalCostInr)}`);
+            const a = el(
+                "a",
+                `${item.slotName}: ${item.equipmentName} [${item.categoryName}] (x${item.quantity}) — Rent ${inr.format(item.rentalCostInr)} · Deposit ${inr.format(item.depositInr)}`
+            );
             a.href = `/equipment.html?id=${item.equipmentId}`;
             li.append(a);
             list.append(li);
@@ -82,9 +92,20 @@ function renderAlgoCard(container, res, isOptimal) {
     }
 
     container.append(head, stats, list);
-    if (res.uncoveredSlots.length) {
-        container.append(el("p", `Uncovered slots: ${res.uncoveredSlots.join(", ")}`, "metadata"));
-    }
+    const missingRequired = Array.isArray(res.missingRequiredSlots) ? res.missingRequiredSlots : [];
+    const missingOptional = Array.isArray(res.missingOptionalSlots) ? res.missingOptionalSlots : [];
+    const reqLine = el(
+        "p",
+        `Missing Required Components: ${missingRequired.length ? missingRequired.join(", ") : "None (all required slots covered)"}`,
+        missingRequired.length ? "notice error" : "metadata"
+    );
+    const optLine = el(
+        "p",
+        `Missing Optional Components: ${missingOptional.length ? missingOptional.join(", ") : "None"}`,
+        "metadata"
+    );
+    container.append(reqLine, optLine);
+
     if (res.estimatedSavingsVsPurchaseInr != null) {
         container.append(el("p", `Savings vs DB purchase ref: ${inr.format(res.estimatedSavingsVsPurchaseInr)}`, "disclaimer-note"));
     }
@@ -164,8 +185,8 @@ async function init() {
                 infBanner.hidden = true;
             }
 
-            renderAlgoCard($("#opt-dp-card"), resp.dpOptimalResult, true);
-            renderAlgoCard($("#opt-greedy-card"), resp.greedyHeuristicResult, false);
+            renderAlgoCard($("#opt-dp-card"), resp.dpOptimalResult, true, resp.includeDepositsInBudget);
+            renderAlgoCard($("#opt-greedy-card"), resp.greedyHeuristicResult, false, resp.includeDepositsInBudget);
 
             $("#opt-complexity-time").textContent = resp.timeComplexityAnalysis;
             $("#opt-complexity-space").textContent = resp.spaceComplexityAnalysis;

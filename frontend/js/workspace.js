@@ -116,6 +116,17 @@ async function verification(profile) {
 let queueVersion = 0;
 const queueMessage = (text, error = false) => message(text, error, $("#queue-notice"));
 
+async function explainQueueForbidden(error) {
+    if (error && error.status === 403) {
+        const current = await api(ME).catch(() => null);
+        if (current && current.role !== "PLATFORM_ADMIN") {
+            const roleLabel = roles[current.role] || current.role;
+            return `Session switched in another browser tab to ${current.email} (${roleLabel}). Browser tabs share cookies—sign back in as Platform Admin or open a separate Incognito/private window for admin review.`;
+        }
+    }
+    return error?.message || "Access denied: you do not have permission for this resource.";
+}
+
 function decisionForm(item) {
     const form = node("form");
     const label = node("label", "Review notes (required for rejection)", "field");
@@ -134,7 +145,11 @@ function decisionForm(item) {
     bindForm(form, async (values, button) => {
         const reason = values.remarks.trim();
         if (button.value === "reject" && !reason) throw new Error("Enter a rejection reason for the applicant.");
-        await api(QUEUE + "/" + item.id + "/" + button.value, "POST", {remarks: reason});
+        try {
+            await api(QUEUE + "/" + item.id + "/" + button.value, "POST", {remarks: reason});
+        } catch (error) {
+            throw new Error(await explainQueueForbidden(error));
+        }
         await loadQueue(button.value === "reject" ? "Request rejected." : "Request approved.");
     }, queueMessage);
     return form;
@@ -155,7 +170,10 @@ async function loadQueue(success = "") {
         }
         queueMessage([success, items.length ? "" : "No verification requests in this view."].filter(Boolean).join(" "));
     } catch (error) {
-        if (version === queueVersion) queueMessage([success, error.message].filter(Boolean).join(" "), true);
+        if (version === queueVersion) {
+            const msg = await explainQueueForbidden(error);
+            if (version === queueVersion) queueMessage([success, msg].filter(Boolean).join(" "), true);
+        }
     }
 }
 

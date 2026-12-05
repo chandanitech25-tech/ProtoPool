@@ -39,23 +39,34 @@ class DemoEquipmentSeederTest {
     void demoSeederCreatesNineIdempotentSampleListingsWithoutTouchingRealUsers() throws Exception {
         var demoClub = users.findByEmailIgnoreCase(DemoEquipmentSeeder.DEMO_CLUB_EMAIL).orElseThrow();
         var seeded = listings.findByOwnerIdOrderByIdDesc(demoClub.getId());
-        assertThat(seeded).hasSize(9);
+        assertThat(seeded).hasSize(21);
         assertThat(seeded).allMatch(item -> item.sample);
-        assertThat(inventoryRepository.findAllByOwnerId(demoClub.getId())).hasSize(9);
+        assertThat(inventoryRepository.findAllByOwnerId(demoClub.getId())).hasSize(21);
         assertThat(movementRepository.findByEquipmentOwnerIdOrderByCreatedAtDescIdDesc(
-                demoClub.getId(), PageRequest.of(0, 20)).getContent())
-                .hasSize(9)
+                demoClub.getId(), PageRequest.of(0, 30)).getContent())
+                .hasSize(21)
                 .allMatch(m -> m.getMovementType() == MovementType.INITIALIZE);
 
         // Running the seeder a second time must be idempotent
         seeder.run(new DefaultApplicationArguments());
-        assertThat(listings.findByOwnerIdOrderByIdDesc(demoClub.getId())).hasSize(9);
-        assertThat(inventoryRepository.findAllByOwnerId(demoClub.getId())).hasSize(9);
+        assertThat(listings.findByOwnerIdOrderByIdDesc(demoClub.getId())).hasSize(21);
+        assertThat(inventoryRepository.findAllByOwnerId(demoClub.getId())).hasSize(21);
 
-        mvc.perform(get("/api/v1/equipment").param("size", "20"))
+        var mvcRes = mvc.perform(get("/api/v1/equipment").param("size", "30"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.totalElements").value(9))
+                .andExpect(jsonPath("$.data.totalElements").value(21))
                 .andExpect(jsonPath("$.data.items[*].sample").value(everyItem(org.hamcrest.Matchers.is(true))))
-                .andExpect(jsonPath("$.data.items[*].imageUrl").value(everyItem(startsWith("/assets/samples/"))));
+                .andExpect(jsonPath("$.data.items[*].imageUrl").value(everyItem(startsWith("/assets/samples/"))))
+                .andReturn();
+        String body = mvcRes.getResponse().getContentAsString();
+        for (String expected : java.util.List.of(
+                "Arduino UNO", "Arduino Mega", "Raspberry Pi 4", "ESP32", "ESP8266",
+                "Ultrasonic Sensor", "IR Sensor", "Temperature and Humidity Sensor",
+                "Servo Motor", "DC Motor", "L298N Motor Driver", "Stepper Motor",
+                "Breadboard", "Jumper Wire Kit", "Digital Multimeter", "Oscilloscope",
+                "3D Printer", "Robotics Starter Kit", "Battery and Power Supply", "Soldering Station"
+        )) {
+            assertThat(body).contains(expected);
+        }
     }
 }

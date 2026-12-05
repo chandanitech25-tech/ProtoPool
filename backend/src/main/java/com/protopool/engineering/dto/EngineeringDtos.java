@@ -283,13 +283,16 @@ public final class EngineeringDtos {
             boolean allRequiredCovered,
             BigDecimal totalRentalCostInr,
             BigDecimal totalDepositCostInr,
+            BigDecimal totalUpfrontCostInr,
             BigDecimal totalBudgetUsedInr,
             BigDecimal remainingBudgetInr,
             BigDecimal purchaseReferenceTotalInr,
             BigDecimal estimatedSavingsVsPurchaseInr,
             long executionTimeMicros,
             List<OptimizedSelectionItem> selectedItems,
-            List<String> uncoveredSlots
+            List<String> uncoveredSlots,
+            List<String> missingRequiredSlots,
+            List<String> missingOptionalSlots
     ) {}
 
     public record BudgetOptimizeResponse(

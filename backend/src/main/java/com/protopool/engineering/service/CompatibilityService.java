@@ -455,12 +455,29 @@ public class CompatibilityService {
     ) {
         if (motors.isEmpty()) return;
         if (drivers.isEmpty()) {
-            findings.add(new CompatibilityRuleFinding(
-                    "MISSING_MOTOR_DRIVER", "WARNING", "INCOMPATIBLE",
-                    "Motor/actuator selected without dedicated driver module",
-                    "Driving DC/stepper motors directly from microcontroller GPIO pins will overload I/O pins and cause permanent damage. Include an H-bridge or stepper driver.",
-                    motors.stream().map(NormalizedComponent::name).toList()
-            ));
+            List<NormalizedComponent> unbuffered = motors.stream()
+                    .filter(m -> !"SERVO".equalsIgnoreCase(m.motorType()))
+                    .toList();
+            List<NormalizedComponent> servos = motors.stream()
+                    .filter(m -> "SERVO".equalsIgnoreCase(m.motorType()))
+                    .toList();
+            if (!unbuffered.isEmpty()) {
+                findings.add(new CompatibilityRuleFinding(
+                        "MISSING_MOTOR_DRIVER", "WARNING", "INCOMPATIBLE",
+                        "Motor/actuator selected without dedicated driver module",
+                        "Driving DC/stepper motors directly from microcontroller GPIO pins will overload I/O pins and cause permanent damage. Include an H-bridge or stepper driver.",
+                        unbuffered.stream().map(NormalizedComponent::name).toList()
+                ));
+            }
+            if (!servos.isEmpty()) {
+                findings.add(new CompatibilityRuleFinding(
+                        "SERVO_EXTERNAL_POWER_RECOMMENDED", "WARNING", "PASS",
+                        "PWM servo includes internal driver; verify external power rail",
+                        "Servo actuators (" + servos.stream().map(NormalizedComponent::name).collect(Collectors.joining(", "))
+                                + ") accept low-current PWM control from controller GPIO, but should draw motor supply current from a dedicated 5V–6V servo rail rather than the MCU onboard regulator.",
+                        servos.stream().map(NormalizedComponent::name).toList()
+                ));
+            }
             return;
         }
         for (NormalizedComponent motor : motors) {

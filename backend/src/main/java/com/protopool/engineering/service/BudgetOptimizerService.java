@@ -139,7 +139,7 @@ public class BudgetOptimizerService {
         dpResult = withExecutionMicros(dpResult, dpMicros);
 
         long greedyStartNs = System.nanoTime();
-        OptimizerAlgorithmResult greedyResult = runGreedyHeuristic(slotGroups, budgetInr);
+        OptimizerAlgorithmResult greedyResult = runGreedyHeuristic(slotGroups, budgetInr, infeasibleRequired);
         long greedyMicros = Math.max(1L, (System.nanoTime() - greedyStartNs) / 1000L);
         greedyResult = withExecutionMicros(greedyResult, greedyMicros);
 
@@ -213,8 +213,7 @@ public class BudgetOptimizerService {
                 if (weightUnits > capacityUnits) {
                     continue;
                 }
-                // Reward scales priority strongly, plus modest preference for higher catalog relevance & lower cost tie-break
-                long itemValue = ((long) slotRewardBase * 100L) + Math.min(99L, cand.matchScore());
+                long itemValue = computeCandidateUtility(group, cand, relaxRequiredBonus);
                 for (int w = weightUnits; w <= capacityUnits; w++) {
                     if (dp[i - 1][w - weightUnits] <= Long.MIN_VALUE / 8) continue;
                     long candidateVal = dp[i - 1][w - weightUnits] + itemValue;
@@ -258,22 +257,28 @@ public class BudgetOptimizerService {
         );
     }
 
-    private OptimizerAlgorithmResult runGreedyHeuristic(List<SlotCandidateGroup> groups, BigDecimal budgetInr) {
-        record ScoredCandidate(int groupIndex, SlotCandidateGroup group, CandidateOption cand, double ratio) {}
+    private OptimizerAlgorithmResult runGreedyHeuristic(
+            List<SlotCandidateGroup> groups,
+            BigDecimal budgetInr,
+            boolean relaxRequiredBonus
+    ) {
+        record ScoredCandidate(int groupIndex, SlotCandidateGroup group, CandidateOption cand, long utility, double ratio) {}
 
         List<ScoredCandidate> pool = new ArrayList<>();
         for (int i = 0; i < groups.size(); i++) {
             SlotCandidateGroup g = groups.get(i);
-            int weightBoost = computeEffectiveReward(g, false);
             for (CandidateOption c : g.candidates()) {
+                long utility = computeCandidateUtility(g, c, relaxRequiredBonus);
                 double cost = Math.max(1.0, c.effectiveCostInr().doubleValue());
-                double score = (weightBoost + (c.matchScore() / 10.0)) / cost;
-                pool.add(new ScoredCandidate(i, g, c, score));
+                double ratio = utility / cost;
+                pool.add(new ScoredCandidate(i, g, c, utility, ratio));
             }
         }
 
         pool.sort(Comparator.comparingDouble(ScoredCandidate::ratio).reversed()
-                .thenComparing(sc -> sc.cand().effectiveCostInr()));
+                .thenComparing(Comparator.comparingLong(ScoredCandidate::utility).reversed())
+                .thenComparing(sc -> sc.cand().effectiveCostInr())
+                .thenComparing(sc -> sc.cand().listing().getId()));
 
         Set<Integer> coveredGroups = new LinkedHashSet<>();
         List<OptimizedSelectionItem> selected = new ArrayList<>();
@@ -312,6 +317,7 @@ public class BudgetOptimizerService {
         BigDecimal totalDeposit = chosen.stream()
                 .map(OptimizedSelectionItem::depositInr)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal totalUpfront = totalRental.add(totalDeposit).setScale(2, RoundingMode.HALF_UP);
         BigDecimal totalUsed = chosen.stream()
                 .map(OptimizedSelectionItem::effectiveBudgetCostInr)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
@@ -337,16 +343,25 @@ public class BudgetOptimizerService {
         Set<String> coveredNames = chosen.stream()
                 .map(OptimizedSelectionItem::slotName)
                 .collect(java.util.stream.Collectors.toSet());
-        List<String> uncovered = groups.stream()
-                .map(SlotCandidateGroup::slotName)
-                .filter(name -> !coveredNames.contains(name))
-                .toList();
+        List<String> uncovered = new ArrayList<>();
+        List<String> missingRequired = new ArrayList<>();
+        List<String> missingOptional = new ArrayList<>();
+        for (SlotCandidateGroup g : groups) {
+            if (!coveredNames.contains(g.slotName())) {
+                uncovered.add(g.slotName());
+                if (g.required()) {
+                    missingRequired.add(g.slotName());
+                } else {
+                    missingOptional.add(g.slotName());
+                }
+            }
+        }
 
         return new OptimizerAlgorithmResult(
                 mode, label, utilityScore, chosen.size(), requiredCovered,
                 requiredCovered == totalRequired,
-                totalRental, totalDeposit, totalUsed, remaining,
-                finalPurchaseRef, savings, 0L, chosen, uncovered
+                totalRental, totalDeposit, totalUpfront, totalUsed, remaining,
+                finalPurchaseRef, savings, 0L, chosen, uncovered, missingRequired, missingOptional
         );
     }
 
@@ -354,9 +369,9 @@ public class BudgetOptimizerService {
         return new OptimizerAlgorithmResult(
                 src.mode(), src.algorithmLabel(), src.totalUtilityScore(), src.slotsCoveredCount(),
                 src.requiredSlotsCoveredCount(), src.allRequiredCovered(), src.totalRentalCostInr(),
-                src.totalDepositCostInr(), src.totalBudgetUsedInr(), src.remainingBudgetInr(),
+                src.totalDepositCostInr(), src.totalUpfrontCostInr(), src.totalBudgetUsedInr(), src.remainingBudgetInr(),
                 src.purchaseReferenceTotalInr(), src.estimatedSavingsVsPurchaseInr(), micros,
-                src.selectedItems(), src.uncoveredSlots()
+                src.selectedItems(), src.uncoveredSlots(), src.missingRequiredSlots(), src.missingOptionalSlots()
         );
     }
 
@@ -377,8 +392,9 @@ public class BudgetOptimizerService {
                 ? new LinkedHashSet<>(slot.candidateEquipmentIds())
                 : Set.of();
 
-        String needle = ((slot.keyword() != null ? slot.keyword() : "") + " " + slot.slotName()).toLowerCase(Locale.ROOT);
-        String catNeedle = slot.preferredCategory() != null ? slot.preferredCategory().toLowerCase(Locale.ROOT) : "";
+        List<String> rawKeywords = slot.keyword() != null && !slot.keyword().isBlank()
+                ? List.of(slot.keyword())
+                : List.of();
 
         List<CandidateOption> matched = new ArrayList<>();
         for (EquipmentListing listing : allActive) {
@@ -387,32 +403,21 @@ public class BudgetOptimizerService {
                 continue;
             }
 
-            int score = 0;
-            StringBuilder reason = new StringBuilder();
+            CoaSpecView coa = coaMap.get(listing.getId());
+            int score;
+            String reasonText;
 
             if (!explicitIds.isEmpty()) {
                 if (!explicitIds.contains(listing.getId())) continue;
-                score += 60;
-                reason.append("Explicit candidate selection");
+                score = 60;
+                reasonText = "Explicit candidate selection";
             } else {
-                String haystack = (listing.getName() + " "
-                        + (listing.getBrand() != null ? listing.getBrand() : "") + " "
-                        + (listing.getModel() != null ? listing.getModel() : "") + " "
-                        + listing.getDescription()).toLowerCase(Locale.ROOT);
-                String catName = listing.getCategory().getName().toLowerCase(Locale.ROOT);
-
-                if (!catNeedle.isBlank() && catName.contains(catNeedle)) {
-                    score += 45;
-                    reason.append("Category match");
-                }
-                for (String token : needle.split("[^a-z0-9]+")) {
-                    if (token.length() < 2) continue;
-                    if (haystack.contains(token)) {
-                        score += 20;
-                    }
-                }
-                if (score == 0) continue;
-                if (reason.isEmpty()) reason.append("Keyword specification match");
+                SlotMatchingSupport.MatchEvaluation eval = SlotMatchingSupport.evaluate(
+                        slot.slotName(), slot.preferredCategory(), rawKeywords, listing, coa
+                );
+                if (!eval.eligible()) continue;
+                score = eval.score();
+                reasonText = eval.reason();
             }
 
             Boolean dateAvailable = null;
@@ -438,10 +443,9 @@ public class BudgetOptimizerService {
                     ? rentalCost.add(depositTotal).setScale(2, RoundingMode.HALF_UP)
                     : rentalCost;
 
-            CoaSpecView coa = coaMap.get(listing.getId());
             matched.add(new CandidateOption(
                     listing, coa, qty, stock, dateAvailable,
-                    rentalCost, depositTotal, effectiveCost, score, reason.toString()
+                    rentalCost, depositTotal, effectiveCost, score, reasonText
             ));
         }
 
@@ -514,6 +518,11 @@ public class BudgetOptimizerService {
     private int toCostUnits(BigDecimal cost, int stepInr) {
         long units = cost.divide(BigDecimal.valueOf(stepInr), 0, RoundingMode.CEILING).longValue();
         return (int) Math.min(Integer.MAX_VALUE, Math.max(0L, units));
+    }
+
+    private long computeCandidateUtility(SlotCandidateGroup group, CandidateOption cand, boolean relaxRequiredBonus) {
+        long slotRewardBase = computeEffectiveReward(group, relaxRequiredBonus);
+        return (slotRewardBase * 100L) + Math.min(99L, Math.max(0L, cand.matchScore()));
     }
 
     private int computeEffectiveReward(SlotCandidateGroup group, boolean relaxRequiredBonus) {

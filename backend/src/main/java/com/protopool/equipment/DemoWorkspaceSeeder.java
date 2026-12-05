@@ -119,16 +119,23 @@ public class DemoWorkspaceSeeder implements ApplicationRunner {
             return;
         }
 
-        EquipmentCategory defaultCategory = categories.findAllByOrderByNameAsc().stream()
-                .findFirst()
-                .orElse(null);
-        if (defaultCategory == null) {
+        Map<String, EquipmentCategory> categoryByName = categories.findAllByOrderByNameAsc().stream()
+                .collect(java.util.stream.Collectors.toMap(
+                        EquipmentCategory::getName,
+                        c -> c,
+                        (first, second) -> first
+                ));
+        EquipmentCategory fallbackCategory = categoryByName.values().stream().findFirst().orElse(null);
+        if (fallbackCategory == null) {
             return;
         }
+        EquipmentCategory labCategory = categoryByName.getOrDefault("Laboratory Equipment", fallbackCategory);
+        EquipmentCategory sensorCategory = categoryByName.getOrDefault("Sensors", fallbackCategory);
+        EquipmentCategory iotCategory = categoryByName.getOrDefault("IoT Modules", fallbackCategory);
 
         // 1. Sample equipment with serialized assets, low-stock threshold, and IN_PROGRESS maintenance
         EquipmentListing scope = saveDemoListing(
-                owner, defaultCategory,
+                owner, labCategory,
                 "Demo Digital Storage Oscilloscope", "TekBench", "TBS-1052",
                 "Clearly labelled sample dual-channel benchtop oscilloscope for electronics debugging.",
                 "Demo Lab Bench 1", 3, Condition.GOOD, "250.00", "2000.00", "15000.00",
@@ -158,7 +165,7 @@ public class DemoWorkspaceSeeder implements ApplicationRunner {
 
         // 2. Low-stock sample equipment + completed maintenance record with INR spend
         EquipmentListing lidar = saveDemoListing(
-                owner, defaultCategory,
+                owner, sensorCategory,
                 "Demo 360 LiDAR Scanner Kit", "RoboSense", "RS-16-Demo",
                 "Clearly labelled sample laser distance scanner kit for SLAM mapping.",
                 "Demo Arena Bay 2", 2, Condition.GOOD, "310.00", "2500.00", "19000.00",
@@ -184,7 +191,7 @@ public class DemoWorkspaceSeeder implements ApplicationRunner {
 
         // 3. Open maintenance ticket on microcontroller kit
         EquipmentListing esp = saveDemoListing(
-                owner, defaultCategory,
+                owner, iotCategory,
                 "Demo ESP32 Telemetry Node Pack", "Espressif", "ESP32-Demo",
                 "Clearly labelled sample Wi-Fi/BLE microcontroller starter bundle.",
                 "Demo Makerspace", 5, Condition.NEW, "40.00", "250.00", "700.00",

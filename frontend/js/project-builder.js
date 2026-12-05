@@ -107,12 +107,20 @@ function renderGenerated(resp) {
     $("#pb-results").hidden = false;
     $("#pb-save-btn").disabled = !currentUser || currentUser.role !== "STUDENT";
 
+    const missingRequired = resp.bomItems.filter(i => i.required && i.unmetSlot);
+    const missingOptional = resp.bomItems.filter(i => !i.required && i.unmetSlot);
+    const planComplete = missingRequired.length === 0;
+    const totalReq = resp.bomItems.filter(i => i.required).length;
+    const matchedReq = totalReq - missingRequired.length;
+
     const cmp = resp.costComparison;
     $("#pb-cost-note").textContent = cmp.purchaseComparisonNote;
 
     const metrics = [
+        ["Plan Status", planComplete ? `Complete (${matchedReq}/${totalReq} Req)` : `Incomplete (${missingRequired.length} Req Missing)`, planComplete ? "accent" : "warn"],
         ["Estimated Rental", inr.format(cmp.estimatedRentalSubtotalInr || 0), cmp.withinTargetBudget ? "accent" : "warn"],
         ["Refundable Deposits", inr.format(cmp.estimatedDepositTotalInr || 0), ""],
+        ["Total Upfront Cost", inr.format(cmp.estimatedOutlayWithDepositInr || 0), ""],
         ["Sourced Purchase Total", cmp.sourcedPurchaseTotalInr != null ? inr.format(cmp.sourcedPurchaseTotalInr) : "Not recorded", ""],
         ["Rental Savings", cmp.rentalSavingsVsPurchaseInr != null ? inr.format(cmp.rentalSavingsVsPurchaseInr) : "N/A", "accent"]
     ];
@@ -124,6 +132,14 @@ function renderGenerated(resp) {
 
     const compatWrap = $("#pb-compat-banner");
     compatWrap.replaceChildren();
+    const statusBanner = el("div", null, `verdict-banner ${planComplete ? "COMPATIBLE" : "INCOMPATIBLE"}`);
+    statusBanner.append(
+        el("strong", planComplete ? "Complete Project BOM Matched" : "Incomplete Project BOM — Unmatched Required Component(s)"),
+        el("p", planComplete
+            ? `All ${totalReq} required component slot(s) matched (${missingOptional.length ? `missing optional: ${missingOptional.map(i => i.slotName).join(", ")}` : "all optional slots covered too"}).`
+            : `Missing required: ${missingRequired.map(i => i.slotName).join(", ")}${missingOptional.length ? ` · Missing optional: ${missingOptional.map(i => i.slotName).join(", ")}` : ""}`)
+    );
+    compatWrap.append(statusBanner);
     if (resp.compatibilityPreview) {
         const c = resp.compatibilityPreview;
         const banner = el("div", null, `verdict-banner ${c.status}`);
@@ -143,7 +159,10 @@ function renderGenerated(resp) {
 
         const tdMatch = el("td");
         if (m) {
-            tdMatch.append(el("strong", m.equipmentName), el("div", `${m.categoryName} · ${m.ownerName} · Stock ${m.availableStock}`, "metadata"));
+            const availTag = m.dateAvailable === true
+                ? " · Available on selected dates"
+                : m.dateAvailable === false ? " · Unavailable on selected dates" : "";
+            tdMatch.append(el("strong", m.equipmentName), el("div", `${m.categoryName} · ${m.ownerName} · Stock ${m.availableStock}${availTag}`, "metadata"));
             if (item.alternatives && item.alternatives.length) {
                 tdMatch.append(el("div", `Alt: ${item.alternatives.map(a => `${a.equipmentName} (${inr.format(a.dailyRate)}/day)`).join(", ")}`, "metadata"));
             }
@@ -186,12 +205,21 @@ async function loadSavedPlans() {
         }
         list.replaceChildren(...plans.map(plan => {
             const card = el("article", null, "finding-row");
+            const missingReqCount = plan.items.filter(i => i.requiredItem && i.equipmentId == null).length;
+            const completeness = missingReqCount === 0 ? "Complete BOM" : `Incomplete (${missingReqCount} req missing)`;
             const head = el("div", null, "booking-panel-head");
             head.append(
                 el("strong", `${plan.title} (${plan.projectCategory})`),
-                el("span", `${plan.rentalDays} days · Est. Rent ${inr.format(plan.estimatedRentalSubtotal)} · Budget ${inr.format(plan.targetBudgetInr)}`, "tz-chip")
+                el("span", `${completeness} · ${plan.rentalDays} days · Rent ${inr.format(plan.estimatedRentalSubtotal)} · Deposit ${inr.format(plan.estimatedDepositTotal || 0)} · Budget ${inr.format(plan.targetBudgetInr)}`, "tz-chip")
             );
             const meta = el("p", `${plan.items.length} BOM components · COA Status: ${plan.compatibilityStatus} · Savings: ${plan.estimatedSavingsInr != null ? inr.format(plan.estimatedSavingsInr) : "No purchase ref"}`, "metadata");
+            const itemList = el("ul", null, "bullet-list");
+            for (const item of plan.items) {
+                const statusTxt = item.equipmentId != null
+                    ? `${item.equipmentName} (x${item.quantity}) — ${inr.format(item.lineRentalSubtotalInr)}`
+                    : `Unmatched (${item.requiredItem ? "Required" : "Optional"})`;
+                itemList.append(el("li", `${item.componentSlot}: ${statusTxt}`));
+            }
             const actions = el("div", null, "booking-actions");
 
             const openOptimizerBtn = el("button", "Load into Optimizer", "secondary");
@@ -224,7 +252,7 @@ async function loadSavedPlans() {
             });
 
             actions.append(openOptimizerBtn, delBtn);
-            card.append(head, meta, actions);
+            card.append(head, meta, itemList, actions);
             return card;
         }));
     } catch (err) {

@@ -162,6 +162,17 @@ test("owner and club applications, admin decisions, filters and resubmission", a
     await hasText(club, "#history", "Please add a club affiliation reference.");
     await apply(club, "Updated Club Lab");
     await hasText(club, "#history", "Updated Club Lab");
+
+    // Non-admins remain blocked from admin queue APIs
+    assert.equal((await owner.request.get("/api/v1/admin/verification-requests")).status(), 403);
+    assert.equal((await club.request.get("/api/v1/admin/verification-requests")).status(), 403);
+
+    // If a second tab in the SAME browser context switches session cookie to a non-admin, Refresh queue explains the shared-cookie switch
+    const sharedTab2 = await admin.context().newPage();
+    await register(sharedTab2, "OWNER", "shared-tab-owner@example.test");
+    await hasText(sharedTab2, "#title", "Equipment owner dashboard");
+    await admin.locator("#refresh-queue").click();
+    await hasText(admin, "#queue-notice", "Session switched in another browser tab to shared-tab-owner@example.test (Equipment owner).");
 });
 
 test("short-lived session expires and prompts a fresh login", async t => {
@@ -1281,14 +1292,21 @@ test("12. Smart project builder, DSA budget optimizer, compatibility checker, as
     await student.goto("/project-builder.html");
     await student.locator("#pb-generate-btn").click();
     await hasText(student, "#pb-bom-body", "Arduino UNO R3 Builder Board");
+    await hasText(student, "#pb-metrics", "Plan Status");
+    await hasText(student, "#pb-metrics", "Total Upfront Cost");
     await student.locator("#pb-save-btn").click();
     await hasText(student, "#pb-saved-list", "Autonomous Obstacle-Avoiding Rover");
+    await hasText(student, "#pb-saved-list", "Main Controller:");
 
     // 2. DSA Budget Optimizer
     await student.locator("#pb-send-optimizer").click();
     await student.waitForURL(/\/budget-optimizer\.html/);
     await student.locator("#opt-run-btn").click();
     await hasText(student, "#opt-dp-card", "Multiple-Choice 0-1 Knapsack");
+    await hasText(student, "#opt-dp-card", "Refundable Deposit");
+    await hasText(student, "#opt-dp-card", "Total Upfront Cost");
+    await hasText(student, "#opt-dp-card", "Missing Required Components:");
+    await hasText(student, "#opt-dp-card", "Missing Optional Components:");
     await hasText(student, "#opt-greedy-card", "Greedy Heuristic");
 
     // 3. Hardware Compatibility Checker

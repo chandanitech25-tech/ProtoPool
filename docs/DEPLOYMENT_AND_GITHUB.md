@@ -133,9 +133,17 @@ ProtoPool includes [render.yaml](../render.yaml) and memory-bounded `JAVA_OPTS` 
    - [render.yaml](../render.yaml) uses `runtime: docker`, `plan: free`, `healthCheckPath: /api/v1/health`, `DB_POOL_MAX=4`, and `PROTOPOOL_ANALYTICS_PYTHON_ENABLED=false` (so `OwnerAnalyticsService` uses its deterministic built-in Java engine without spawning a ~100 MB Python Pandas subprocess inside 512 MB RAM).
 3. **Render Dashboard Setup:**
    - Connect the GitHub repo as a **Blueprint** (`render.yaml`) or **Web Service -> Docker** (`Dockerfile`).
-   - Supply external TLS-enabled MySQL 8+ credentials (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`), a strong `JWT_SECRET` (`>= 32` bytes), and exact `CORS_ALLOWED_ORIGINS` (`https://<your-service>.onrender.com`).
-   - Pre-apply `database/schema.sql` and `database/migrations/V003`–`V007` to the external MySQL database (`ddl-auto=validate` is enforced in production).
-4. **Render Free Plan Limitations (Honest Assessment):**
+   - Exact Blueprint / Web Service fields:
+     - **Runtime:** `Docker` (`Dockerfile Path: ./Dockerfile`, `Docker Context: .`)
+     - **Plan:** `Free` (`512 MB RAM`)
+     - **Branch:** `main`
+     - **Health Check Path:** `/api/v1/health`
+     - **Fixed Non-Secret Variables:** `SPRING_PROFILES_ACTIVE=mysql`, `SERVER_ADDRESS=0.0.0.0`, `COOKIE_SECURE=true`, `DB_POOL_MAX=4`, `PROTOPOOL_UPLOAD_DIRECTORY=/tmp/protopool-images`, `PROTOPOOL_SEED_DEMO_EQUIPMENT=false`, `PROTOPOOL_SEED_DEMO_WORKSPACE=false`, `PROTOPOOL_ANALYTICS_PYTHON_ENABLED=false`
+   - Supply external TLS-enabled MySQL 8+ credentials (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`), a strong `JWT_SECRET` (`>= 32` bytes), and exact `CORS_ALLOWED_ORIGINS` (`https://<your-service>.onrender.com`) — **never commit secrets**.
+   - **Free External Persistent MySQL Options:** Use an external managed MySQL 8+ service offering a free tier with TLS (for example Aiven Free MySQL or TiDB Cloud Serverless), and pre-apply `database/schema.sql` + `database/migrations/V003`–`V007` (`ddl-auto=validate` is enforced in production).
+4. **Clearly Labelled Disposable Public Demo Option (Never Mix With Real User Data):**
+   - If no persistent MySQL provider is connected yet and you temporarily want an isolated showcase demo on Render Docker (clearly labelled ephemeral demo; resets on container sleep/restart), override only in that isolated demo service: `SPRING_PROFILES_ACTIVE=dev`, `SPRING_DATASOURCE_URL=jdbc:h2:mem:protopool_demo;MODE=MySQL;DB_CLOSE_DELAY=-1`, `PROTOPOOL_SEED_DEMO_EQUIPMENT=true`, `PROTOPOOL_SEED_DEMO_WORKSPACE=true`, `PROTOPOOL_ADMIN_EMAIL=demo-admin@protopool.local`, plus private temporary `PROTOPOOL_ADMIN_PASSWORD` / `PROTOPOOL_DEMO_PASSWORD`. Never use `dev` H2 for real user accounts or bookings.
+5. **Render Free Plan Limitations (Honest Assessment):**
    - **Cold Starts / Spin-Down:** Render Free web services spin down after 15 minutes of inactivity (~30–60s cold boot on first request, plus stopped `@Scheduled` expiry/waitlist background sweeps while asleep until traffic resumes).
    - **Ephemeral Disk:** Without a paid Render Persistent Disk, uploaded equipment photos in `/tmp/protopool-images` reset on redeploy/restart (built-in sample `.webp` images live inside the JAR and always work).
    - **External Managed MySQL Required:** Render has no built-in managed MySQL on free tier; use an external managed MySQL 8+ provider with TLS (`sslMode=REQUIRED`).

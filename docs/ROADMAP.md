@@ -26,7 +26,7 @@
 - **4D (Maintenance Lifecycle Backend):** Implement full damage reporting & repair lifecycle (`OPEN`, `IN_PROGRESS`, `COMPLETED`, `RETIRED`, `CANCELLED`), INR `BigDecimal` cost summaries, anti-bypass guards on generic `/adjust`, and concurrent completion/cancellation protection (`docs/MAINTENANCE.md`).
 - **4E–4H (SaaS Owner Workspace, Server CSV Exports & Showcase):** Build `inventory.html` & `maintenance.html`, streaming formula-safe server CSV exports (`CsvExportService`), opt-in showcase seeder (`DemoWorkspaceSeeder`), full Playwright Chrome responsive/workflow verification, and security QA.
 
-## Phase 5: Rental Booking Engine, FIFO Waitlist & QR Issue/Return Tracking (In Progress)
+## Phase 5: Rental Booking Engine, FIFO Waitlist & QR Issue/Return Tracking (Completed)
 - **5A (Completed):** `V005__rental_bookings.sql` (`bookings`, `booking_items`, `waitlist_queue`), `O(n log n)` sweep-line date availability engine (`Asia/Kolkata`), and `BigDecimal` quotation service (`c2df981`).
 - **5B (Completed):** Concurrency-safe `PENDING` student booking submission, immutable price snapshots, active duplicate protection, and isolated retrieval/summary APIs (`329c433`).
 - **5C (Completed):** Owner approval/rejection, atomic idempotent student/owner cancellation, stock conflict safety checks, and scheduled pending booking expiry (`c2df981`).
@@ -45,3 +45,11 @@
 ## Phase 7: Python Pandas/NumPy Analytics & Demand Forecasting (Completed)
 - Implemented `analytics/protopool_analytics.py` (`pandas` + `numpy`) and `OwnerAnalyticsService` (`/api/v1/owner/analytics/report`, `/export` CSV, `analytics.html`).
 - Enforces honest financial separation (estimated rental value vs deposits), verified-only student savings (zero fake retail prices), zero-division guards, and `INSUFFICIENT_DATA` forecasting honesty when historical windows are sparse.
+
+## Phase 8: Final Bug Audit, Engineering Hardening & Deployment Readiness (Completed)
+- Fixed booking/waitlist/handover image `404` resolution (`booking-shared.js`), future-date availability filtering & large-budget overflow guards in `BudgetOptimizerService` / `ProjectBuilderService`, `OwnerTrackingService` N+1 assignment queries, and multi-tab shared-cookie clarity in `workspace.js`.
+- Added shared `SlotMatchingSupport` enforcing category, component-role, and whole-token technical keyword matching across Project Builder and DSA Budget Optimizer, unified DP & Greedy utility scoring, exposed Rental/Deposit/Upfront/Remaining cost metrics, separated Missing Required vs Optional slots, and corrected `DemoWorkspaceSeeder` category mappings (`Laboratory Equipment`, `Sensors`, `IoT Modules`).
+- Configured memory-bounded `JAVA_OPTS` in `Dockerfile` and added `render.yaml` (`512 MB` Docker web service, `/api/v1/health`).
+
+## Planned Future Scope (Explicitly Excluded from Simulation)
+- Online payment gateway checkout, automated security deposit refund transfers, hardware damage insurance underwriting, and managed cloud object storage (S3/Blob) for persistent uploaded listing photos.
