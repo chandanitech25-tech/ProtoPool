@@ -1,0 +1,31 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "protopool": {
+      "runtime": "container",
+      "root": ".",
+      "entrypoint": "Dockerfile.vercel",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "analytics",
+          "format": "url",
+          "env": "ANALYTICS_SERVICE_URL"
+        }
+      ]
+    },
+    "analytics": {
+      "root": "analytics",
+      "framework": "flask",
+      "entrypoint": "main:app"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "protopool"
+      }
+    }
+  ]
+}

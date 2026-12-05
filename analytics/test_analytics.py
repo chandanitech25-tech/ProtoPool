@@ -7,11 +7,14 @@ forecasting on multi-week series, and CSV export formula-injection neutralizatio
 """
 from __future__ import annotations
 
+import json
+import py_compile
 import unittest
 from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import http_handler
 import protopool_analytics as analytics
 
 
@@ -131,6 +134,44 @@ class TestProtoPoolAnalytics(unittest.TestCase):
         payload["inventories"][0]["equipmentName"] = "=CMD()"
         csv_report = analytics.render_csv(analytics.analyze_payload(payload))
         self.assertIn("'=CMD()", csv_report)
+
+    def test_http_dispatcher_and_flask_entrypoint_syntax(self) -> None:
+        status, headers, body = http_handler.dispatch_request("GET", "/health")
+        self.assertEqual(200, status)
+        self.assertEqual("application/json; charset=utf-8", headers["Content-Type"])
+        self.assertEqual({"status": "ok", "service": "protopool-analytics"}, json.loads(body))
+
+        bad_status, _, bad_body = http_handler.dispatch_request("POST", "/analyze", b"{bad json")
+        self.assertEqual(400, bad_status)
+        self.assertIn("error", json.loads(bad_body))
+
+        method_status, _, _ = http_handler.dispatch_request("GET", "/analyze")
+        self.assertEqual(405, method_status)
+
+        missing_status, _, _ = http_handler.dispatch_request("GET", "/unknown")
+        self.assertEqual(404, missing_status)
+
+        valid_payload = json.dumps({
+            "generatedDate": "2026-12-04",
+            "inventories": [{
+                "equipmentId": 1,
+                "equipmentName": "Arduino Uno R3",
+                "categoryName": "Microcontrollers",
+                "workingCapacity": 2,
+                "availableQuantity": 2,
+                "issuedQuantity": 0,
+            }],
+            "bookings": [],
+            "waitlist": [],
+            "maintenance": [],
+        }).encode("utf-8")
+        ok_status, _, ok_body = http_handler.dispatch_request("POST", "/analyze", valid_payload)
+        self.assertEqual(200, ok_status)
+        parsed = json.loads(ok_body)
+        self.assertEqual("PYTHON_PANDAS_NUMPY", parsed["summary"]["engineUsed"])
+
+        entrypoint_path = Path(__file__).resolve().parent / "main.py"
+        py_compile.compile(str(entrypoint_path), doraise=True)
 
 
 if __name__ == "__main__":

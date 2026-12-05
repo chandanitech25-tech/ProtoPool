@@ -29,6 +29,7 @@ import com.protopool.user.model.VerificationStatus;
 import com.protopool.user.service.UserService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,10 +40,15 @@ import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.DayOfWeek;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
@@ -84,7 +90,10 @@ public class OwnerAnalyticsService {
     private final boolean pythonEnabled;
     private final String configuredPythonBin;
     private final String configuredScriptPath;
+    private final String configuredServiceBaseUrl;
+    private final HttpClient httpClient;
 
+    @Autowired
     public OwnerAnalyticsService(
             UserService userService,
             InventoryService inventoryService,
@@ -96,7 +105,8 @@ public class OwnerAnalyticsService {
             ObjectMapper objectMapper,
             @Value("${protopool.analytics.python-enabled:true}") boolean pythonEnabled,
             @Value("${protopool.analytics.python-bin:/usr/bin/python3}") String configuredPythonBin,
-            @Value("${protopool.analytics.script-path:}") String configuredScriptPath
+            @Value("${protopool.analytics.script-path:}") String configuredScriptPath,
+            @Value("${protopool.analytics.service-url:}") String configuredServiceUrl
     ) {
         this.userService = userService;
         this.inventoryService = inventoryService;
@@ -109,6 +119,11 @@ public class OwnerAnalyticsService {
         this.pythonEnabled = pythonEnabled;
         this.configuredPythonBin = configuredPythonBin;
         this.configuredScriptPath = configuredScriptPath;
+        this.configuredServiceBaseUrl = normalizeServiceBaseUrl(configuredServiceUrl);
+        this.httpClient = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(Duration.ofSeconds(3))
+                .build();
     }
 
     public OwnerAnalyticsReport generateOwnerReport(String ownerEmail) {
@@ -130,7 +145,7 @@ public class OwnerAnalyticsService {
                 ));
 
         if (pythonEnabled) {
-            OwnerAnalyticsReport pythonReport = tryRunPythonPipeline(
+            OwnerAnalyticsReport pythonReport = tryComputeViaPython(
                     today, inventories, bookings, waitlist, maintenance, refPurchaseByEq
             );
             if (pythonReport != null) {
@@ -184,7 +199,7 @@ public class OwnerAnalyticsService {
         writer.flush();
     }
 
-    private OwnerAnalyticsReport tryRunPythonPipeline(
+    private OwnerAnalyticsReport tryComputeViaPython(
             LocalDate today,
             List<InventorySnapshot> inventories,
             List<Booking> bookings,
@@ -192,53 +207,106 @@ public class OwnerAnalyticsService {
             List<MaintenanceRecord> maintenance,
             Map<Long, BigDecimal> refPurchaseByEq
     ) {
+        try {
+            String jsonInput = serializeAnalyticsPayload(
+                    today, inventories, bookings, waitlist, maintenance, refPurchaseByEq
+            );
+            if (!configuredServiceBaseUrl.isEmpty()) {
+                OwnerAnalyticsReport remoteReport = tryRunRemotePythonService(jsonInput);
+                if (remoteReport != null) {
+                    return remoteReport;
+                }
+            }
+            return tryRunLocalPythonProcess(jsonInput);
+        } catch (Exception ex) {
+            log.debug("Python analytics serialization failed ({}); using Java fallback.", ex.getMessage());
+            return null;
+        }
+    }
+
+    private OwnerAnalyticsReport tryRunRemotePythonService(String jsonInput) {
+        try {
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(configuredServiceBaseUrl + "/analyze"))
+                    .timeout(Duration.ofSeconds(8))
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(jsonInput, StandardCharsets.UTF_8))
+                    .build();
+
+            HttpResponse<byte[]> response = httpClient.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                log.warn("Internal Python analytics service returned status {}; falling back.", response.statusCode());
+                return null;
+            }
+            return objectMapper.readValue(response.body(), OwnerAnalyticsReport.class);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            log.warn("Internal Python analytics service call interrupted; falling back.");
+            return null;
+        } catch (Exception ex) {
+            log.warn("Internal Python analytics service call failed ({}); falling back.", ex.getMessage());
+            return null;
+        }
+    }
+
+    private String serializeAnalyticsPayload(
+            LocalDate today,
+            List<InventorySnapshot> inventories,
+            List<Booking> bookings,
+            List<WaitlistEntry> waitlist,
+            List<MaintenanceRecord> maintenance,
+            Map<Long, BigDecimal> refPurchaseByEq
+    ) throws IOException {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("generatedDate", today.toString());
+        payload.put("inventories", inventories.stream().map(inv -> Map.of(
+                "equipmentId", inv.equipmentId(),
+                "equipmentName", inv.equipmentName(),
+                "categoryName", inv.categoryName(),
+                "workingCapacity", inv.totalActiveQuantity(),
+                "availableQuantity", inv.availableQuantity(),
+                "issuedQuantity", inv.issuedQuantity()
+        )).toList());
+        payload.put("bookings", bookings.stream().map(b -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("bookingId", b.getId());
+            row.put("equipmentId", b.getEquipment().getId());
+            row.put("equipmentName", b.getEquipment().getName());
+            row.put("categoryName", b.getEquipment().getCategory().getName());
+            row.put("status", b.getStatus().name());
+            row.put("requestedQuantity", b.getRequestedQuantity());
+            row.put("rentalDays", b.getRentalDays());
+            row.put("startDate", b.getStartDate().toString());
+            row.put("endDate", b.getEndDate().toString());
+            row.put("rentalSubtotal", b.getRentalSubtotal());
+            row.put("refundableDeposit", b.getRefundableDepositSnapshot());
+            row.put("referencePurchasePriceInr", refPurchaseByEq.get(b.getEquipment().getId()));
+            return row;
+        }).toList());
+        payload.put("waitlist", waitlist.stream().map(w -> Map.of(
+                "waitlistId", w.getId(),
+                "equipmentId", w.getEquipment().getId(),
+                "equipmentName", w.getEquipment().getName(),
+                "status", w.getStatus().name(),
+                "requestedQuantity", w.getRequestedQuantity()
+        )).toList());
+        payload.put("maintenance", maintenance.stream().map(m -> Map.of(
+                "maintenanceId", m.getId(),
+                "equipmentId", m.getEquipment().getId(),
+                "equipmentName", m.getEquipment().getName(),
+                "status", m.getStatus().name(),
+                "costInr", m.getMaintenanceCost() != null ? m.getMaintenanceCost() : BigDecimal.ZERO
+        )).toList());
+        return objectMapper.writeValueAsString(payload);
+    }
+
+    private OwnerAnalyticsReport tryRunLocalPythonProcess(String jsonInput) {
         Path script = resolveScriptPath();
         if (script == null) {
             return null;
         }
         try {
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("generatedDate", today.toString());
-            payload.put("inventories", inventories.stream().map(inv -> Map.of(
-                    "equipmentId", inv.equipmentId(),
-                    "equipmentName", inv.equipmentName(),
-                    "categoryName", inv.categoryName(),
-                    "workingCapacity", inv.totalActiveQuantity(),
-                    "availableQuantity", inv.availableQuantity(),
-                    "issuedQuantity", inv.issuedQuantity()
-            )).toList());
-            payload.put("bookings", bookings.stream().map(b -> {
-                Map<String, Object> row = new LinkedHashMap<>();
-                row.put("bookingId", b.getId());
-                row.put("equipmentId", b.getEquipment().getId());
-                row.put("equipmentName", b.getEquipment().getName());
-                row.put("categoryName", b.getEquipment().getCategory().getName());
-                row.put("status", b.getStatus().name());
-                row.put("requestedQuantity", b.getRequestedQuantity());
-                row.put("rentalDays", b.getRentalDays());
-                row.put("startDate", b.getStartDate().toString());
-                row.put("endDate", b.getEndDate().toString());
-                row.put("rentalSubtotal", b.getRentalSubtotal());
-                row.put("refundableDeposit", b.getRefundableDepositSnapshot());
-                row.put("referencePurchasePriceInr", refPurchaseByEq.get(b.getEquipment().getId()));
-                return row;
-            }).toList());
-            payload.put("waitlist", waitlist.stream().map(w -> Map.of(
-                    "waitlistId", w.getId(),
-                    "equipmentId", w.getEquipment().getId(),
-                    "equipmentName", w.getEquipment().getName(),
-                    "status", w.getStatus().name(),
-                    "requestedQuantity", w.getRequestedQuantity()
-            )).toList());
-            payload.put("maintenance", maintenance.stream().map(m -> Map.of(
-                    "maintenanceId", m.getId(),
-                    "equipmentId", m.getEquipment().getId(),
-                    "equipmentName", m.getEquipment().getName(),
-                    "status", m.getStatus().name(),
-                    "costInr", m.getMaintenanceCost() != null ? m.getMaintenanceCost() : BigDecimal.ZERO
-            )).toList());
-
-            String jsonInput = objectMapper.writeValueAsString(payload);
             String pythonBin = Files.isExecutable(Path.of(configuredPythonBin)) ? configuredPythonBin : "python3";
 
             ProcessBuilder pb = new ProcessBuilder(pythonBin, script.toAbsolutePath().toString(), "--format", "json");
@@ -261,6 +329,24 @@ public class OwnerAnalyticsService {
         } catch (Exception ex) {
             log.debug("Python analytics execution unavailable ({}); using Java fallback.", ex.getMessage());
             return null;
+        }
+    }
+
+    private static String normalizeServiceBaseUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.isBlank()) {
+            return "";
+        }
+        try {
+            URI parsed = URI.create(rawUrl.trim());
+            String scheme = parsed.getScheme();
+            if (scheme == null
+                    || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))
+                    || parsed.getHost() == null) {
+                return "";
+            }
+            return parsed.toString().replaceAll("/+$", "");
+        } catch (IllegalArgumentException ex) {
+            return "";
         }
     }
 

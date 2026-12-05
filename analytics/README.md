@@ -4,6 +4,7 @@ This directory contains ProtoPool's operational analytics and demand-forecasting
 
 ## Implemented Modules
 - `protopool_analytics.py`: CLI & subprocess JSON-to-JSON/CSV analytics engine invoked by `OwnerAnalyticsService` (or standalone via `python3 analytics/protopool_analytics.py --input export.json --format json`).
+- `http_handler.py` & `main.py`: Lightweight Flask HTTP wrapper (`main:app` exposing `GET /health` and `POST /analyze`) used when deployed as Vercel's internal `analytics` Python service.
   - Category demand, booking trends, waitlist pressure, maintenance expenditure, and 30-day inventory utilization (with zero-capacity division guards).
   - Honest financial separation: **Estimated Rental Revenue** (`CONFIRMED` + `ISSUED` + `RETURNED` subtotals) vs **Refundable Deposits Tracked** (`CONFIRMED` + `ISSUED`), without claiming live payment settlement.
   - **Verified Student Rental Savings**: computed strictly over bookings carrying an explicit DB `reference_purchase_price_inr` in `equipment_coa_specs`.

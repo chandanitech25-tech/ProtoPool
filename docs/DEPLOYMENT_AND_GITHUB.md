@@ -90,20 +90,30 @@ java -jar backend/target/protopool-backend-0.1.0-SNAPSHOT.jar \
 
 ---
 
-## 6. Deploying on Vercel Container Runtime (`Dockerfile.vercel`)
+## 6. Deploying on Vercel Multi-Service Runtime (`vercel.json` Services + Container + Python)
 
-### Why `PYTHON_ENTRYPOINT_NOT_FOUND` Occurred
-Vercel's build detector looks for `Dockerfile.vercel` (or `Containerfile.vercel`) at the repository root to build a Container Function. Plain `Dockerfile` is ignored during auto-detection; without `Dockerfile.vercel`, Vercel detected `analytics/requirements.txt` and `analytics/protopool_analytics.py` and tried to build a Python entrypoint.
+> [!NOTE]
+> Vercel **Services** (`services` in [vercel.json](../vercel.json)) is currently **in Beta on all Vercel plans** (including Hobby).
+
+### Multi-Service Architecture & Why `PYTHON_ENTRYPOINT_NOT_FOUND` Is Fixed
+When Vercel imports ProtoPool or detects multiple workloads (`render.yaml` / `analytics/`), it builds two isolated services declared in root [vercel.json](../vercel.json):
+1. **`protopool` (Public Container Service on `/`):** Uses `"runtime": "container"`, `"root": "."`, and `"entrypoint": "Dockerfile.vercel"` (Java 25 Spring Boot + Vanilla HTML/CSS/JS listening on `0.0.0.0:${PORT:-80}`). Only `protopool` is mapped in top-level `rewrites` (`"/(.*)" -> { "service": "protopool" }`).
+2. **`analytics` (Internal Python Flask Service):** Uses `"root": "analytics"`, `"framework": "flask"`, and `"entrypoint": "main:app"` ([analytics/main.py](../analytics/main.py) backed by [analytics/http_handler.py](../analytics/http_handler.py) and [analytics/protopool_analytics.py](../analytics/protopool_analytics.py)). Because `analytics` has **no** top-level rewrite, Vercel keeps it strictly private/internal and injects its internal URL into `protopool` via `bindings` as `ANALYTICS_SERVICE_URL`.
+3. **Resilient Fallback Chain in `OwnerAnalyticsService`:**
+   - When `ANALYTICS_SERVICE_URL` is present, Spring Boot posts JSON payloads internally to `${ANALYTICS_SERVICE_URL}/analyze`.
+   - If the remote service URL is unset or unreachable, it falls back cleanly to local `python3` subprocess (`Dockerfile.vercel` still ships `/app/analytics/protopool_analytics.py`) and finally to the deterministic Java analytics engine.
 
 ### Exact Vercel Project Configuration
-1. **Repository Files Added:**
-   - [Dockerfile.vercel](../Dockerfile.vercel): multi-stage Eclipse Temurin JDK 25 build -> JRE 25 + `python3`, `python3-pandas`, `python3-numpy`, listening on `0.0.0.0:${PORT:-80}` (`EXPOSE 80`).
-   - [.dockerignore](../.dockerignore) & [.vercelignore](../.vercelignore): exclude `.env`, `.git`, `backend/target`, `node_modules`, and `__pycache__`.
-2. **Vercel Dashboard Settings:**
-   - **Framework Preset:** Select **Container** (or leave auto-detected via root `Dockerfile.vercel`).
-   - **Root Directory:** `.` (repository root — so `backend/`, `frontend/`, and `analytics/` are all inside build context).
-   - **Build Command / Install Command / Output Directory overrides:** Leave **disabled / blank** so Vercel executes `Dockerfile.vercel`.
-3. **Required Vercel Production Environment Variables:**
+1. **Repository Files Configured:**
+   - [vercel.json](../vercel.json): latest `services` schema connecting `protopool` (Docker container) to internal `analytics` (`flask`, `main:app`) via `ANALYTICS_SERVICE_URL` binding.
+   - [Dockerfile.vercel](../Dockerfile.vercel): multi-stage Eclipse Temurin JDK 25 build -> JRE 25 + `python3-pandas`/`python3-numpy`, listening on `0.0.0.0:${PORT:-80}` (`EXPOSE 80`), `COOKIE_SECURE=true`, `DB_POOL_MAX=4`.
+   - [analytics/main.py](../analytics/main.py) & [analytics/requirements.txt](../analytics/requirements.txt): `Flask` WSGI entrypoint (`main:app`) exposing `GET /health` and `POST /analyze`.
+   - [.dockerignore](../.dockerignore) & [.vercelignore](../.vercelignore): exclude `.env`, `.git`, `backend/target`, `node_modules`, `__pycache__`, and `*.pptx`.
+2. **Vercel Dashboard Settings (No Paid Plan Required — Compatible With Hobby Limits):**
+   - **Root Directory:** `.` (repository root).
+   - **Services Config:** Controlled declaratively by root [vercel.json](../vercel.json). Leave top-level Build/Install/Output overrides **blank**.
+   - **Hobby Limits Checklist:** Standard 2 GB / 1 vCPU container & Python compute, 300s default max duration, 500 MB unzipped Python bundle cap (`flask` + `pandas` + `numpy`), and **4.5 MB** HTTP request/response payload cap.
+3. **Required Vercel Environment Variables (Set on `protopool` / Production & Preview):**
    - `DB_URL`: External managed MySQL 8+ JDBC URL with TLS (`jdbc:mysql://<external-host>:<port>/protopool?sslMode=REQUIRED&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true`). *Never use `localhost` or `127.0.0.1` in Vercel!*
    - `DB_USERNAME`: `protopool_app` (DML-only after DBA runs `schema.sql` and `V003`–`V007`).
    - `DB_PASSWORD`: Database password.
@@ -112,13 +122,14 @@ Vercel's build detector looks for `Dockerfile.vercel` (or `Containerfile.vercel`
    - `CORS_ALLOWED_ORIGINS`: `https://<your-project>.vercel.app` (and custom domain if attached).
    - `SPRING_PROFILES_ACTIVE`: `mysql`
    - `FORWARD_HEADERS_STRATEGY`: `native` (configured default in `application.yml`).
-   - `DB_POOL_MAX`: `5` (configured default to prevent external MySQL connection exhaustion across autoscale replicas).
-   - `PORT`: Optional in Project Settings (`Dockerfile.vercel` defaults to `80` when unset, or respects `PORT` if explicitly set e.g. `8080`).
+   - `DB_POOL_MAX`: `4` (configured default in `Dockerfile.vercel` to prevent external MySQL connection exhaustion across autoscale replicas).
    - `PROTOPOOL_UPLOAD_DIRECTORY`: `/tmp/protopool-images` (default in `Dockerfile.vercel`).
+   - `ANALYTICS_SERVICE_URL`: **Auto-injected at runtime by Vercel** via `services.protopool.bindings` (do not set manually in production unless pointing to an override URL).
+   - *Optional First-Boot Bootstrap Only (clear after first login):* `PROTOPOOL_ADMIN_EMAIL` / `PROTOPOOL_ADMIN_PASSWORD`, or `PROTOPOOL_SEED_DEMO_EQUIPMENT=true` + `PROTOPOOL_SEED_DEMO_WORKSPACE=true` only on an isolated demo instance.
 
 ### Vercel Runtime Compatibility & Hosting Limitations
 - **JWT Auth & Cookies (`SUPPORTED`):** Stateless `HttpOnly`, `SameSite=Lax` JWT cookies + `X-XSRF-TOKEN` work same-origin over HTTPS when `COOKIE_SECURE=true` and `FORWARD_HEADERS_STRATEGY=native`.
-- **External MySQL & Analytics (`SUPPORTED`):** Spring Data JPA (`ddl-auto=validate`) works against external MySQL 8+ over TLS, and `analytics/protopool_analytics.py` executes cleanly in-container via installed `python3-pandas` + `python3-numpy` (with Java fallback). Expect JVM + Spring cold-start latency (~3–8s) when scaling up from zero.
+- **External MySQL & Internal Python Analytics (`SUPPORTED`):** Spring Data JPA (`ddl-auto=validate`) connects to external TLS MySQL 8+, and `services.protopool` reaches private `services.analytics` via `ANALYTICS_SERVICE_URL` (with local subprocess + Java fallbacks). Expect cold-start latency (~3–8s for JVM + Python warmup) when scaling up from zero.
 - **In-Process `@Scheduled` Jobs (`LIMITATION`):** `BookingExpiryScheduler` and `WaitlistScheduler` run inside the container only while warm. Vercel Container Functions scale to zero after 5 minutes idle in Production (30s Preview), so unattended background expiry/waitlist sweeps stop when idle; run an always-on host/worker (e.g., VPS/Render/Railway or external scheduler calling admin reconciliation) if strict 60-second background sweeps while idle are required.
 - **Uploaded Equipment Images (`LIMITATION`):** `LocalListingImages` stores uploaded photos in `/tmp/protopool-images`, which is **ephemeral** per container instance and lost upon scale-to-zero, redeploy, or across concurrent replicas. Built-in sample assets (`/assets/samples/*.webp`) persist inside the JAR, while persistent user-uploaded photos require external object storage (e.g., Vercel Blob/S3). Vercel also caps HTTP request bodies at **4.5 MB** (`413` for larger multipart uploads).
 
